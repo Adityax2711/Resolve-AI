@@ -1,0 +1,78 @@
+"""Shared FastAPI dependencies for DB sessions, authentication, and RBAC."""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Annotated, cast
+
+import jwt
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from redis.asyncio import Redis
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db_session
+from app.core.security import decode_access_token, role_has_permission
+from app.models.user import User
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def get_redis(request: Request) -> Redis:
+    """Return application-scoped Redis client from FastAPI state."""
+    return cast(Redis, request.app.state.redis)
+
+
+async def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> User:
+    """Validate Bearer JWT token and load active operator user."""
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+        )
+
+    try:
+        payload = decode_access_token(credentials.credentials)
+        user_id = uuid.UUID(str(payload["sub"]))
+    except (jwt.PyJWTError, KeyError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+        ) from exc
+
+    user = await session.scalar(
+        select(User).where(User.id == user_id, User.is_active.is_(True))
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authenticated user not found or inactive",
+        )
+    return user
+
+
+def require_role(minimum_role: str) -> Callable[[User], Awaitable[User]]:
+    """Dependency factory enforcing RBAC minimum role hierarchy."""
+
+    async def _role_guard(
+        current_user: Annotated[User, Depends(get_current_user)],
+    ) -> User:
+        if not role_has_permission(current_user.role, minimum_role):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Role '{minimum_role}' or higher required",
+            )
+        return current_user
+
+    return _role_guard
+
+
+DbSession = Annotated[AsyncSession, Depends(get_db_session)]
+CurrentUser = Annotated[User, Depends(get_current_user)]
+AnalystUser = Annotated[User, Depends(require_role("analyst"))]
+ReviewerUser = Annotated[User, Depends(require_role("reviewer"))]
+SeniorReviewerUser = Annotated[User, Depends(require_role("senior_reviewer"))]
+AdminUser = Annotated[User, Depends(require_role("admin"))]
