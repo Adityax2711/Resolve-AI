@@ -1,0 +1,39 @@
+Vercel Speed Insights Installation and Configuration
+====================================================
+
+Successfully installed and configured Vercel Speed Insights for the Next.js project following the official documentation from https://vercel.com/docs/speed-insights/quickstart.
+
+Changes Made:
+-------------
+
+1. **Package Installation**
+   - Installed @vercel/speed-insights package (v2.1.1)
+   - Updated package.json to include the new dependency
+   - Used --legacy-peer-deps flag to resolve peer dependency conflicts with Vite
+
+2. **Code Changes**
+   - Modified: frontend/src/app/layout.tsx
+     * Added import statement: `import { SpeedInsights } from "@vercel/speed-insights/next";`
+     * Added `<SpeedInsights />` component before the closing `</body>` tag
+     * Followed Next.js App Router pattern as specified in the official documentation
+
+3. **Verification**
+   - Build completed successfully (TypeScript compilation passed)
+   - ESLint passed with no errors on the modified file
+   - Lock file (package-lock.json) updated with new dependencies
+
+Implementation Details:
+----------------------
+
+The SpeedInsights component was added to the root layout (src/app/layout.tsx) which is the standard approach for Next.js App Router applications. The component is placed at the end of the body element to ensure it doesn't block page rendering while still collecting performance metrics.
+
+The integration follows the official Vercel documentation and uses the Next.js-specific package entry point (@vercel/speed-insights/next) which is optimized for Next.js applications.
+
+Next Steps:
+-----------
+
+After deployment to Vercel:
+- Speed Insights will automatically start collecting performance data
+- Metrics will be available in the Vercel dashboard under "Speed Insights"
+- Data will become available after several days of visitor activity
+- Collection routes are automatically available at /_vercel/speed-insights/*
