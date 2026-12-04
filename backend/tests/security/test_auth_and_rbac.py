@@ -212,3 +212,29 @@ async def test_rbac_admin_user_management_and_inactive_user(client: AsyncClient)
         json={"email": email, "password": "VeryStrongPassword!2026"},
     )
     assert login_inactive.status_code == 401
+
+
+async def test_httponly_cookie_refresh_and_logout_flow(client: AsyncClient) -> None:
+    login_resp = await client.post(
+        "/api/v1/auth/login",
+        json={"email": "analyst@resolveai.dev", "password": DEV_DEFAULT_PASSWORD},
+    )
+    assert login_resp.status_code == 200
+    assert "resolveai_refresh_token" in login_resp.cookies
+    set_cookie_hdr = login_resp.headers.get("set-cookie", "").lower()
+    assert "httponly" in set_cookie_hdr
+
+    # Refresh using HttpOnly cookie on client jar with empty body
+    client.cookies.set("resolveai_refresh_token", login_resp.cookies["resolveai_refresh_token"])
+    refresh_resp = await client.post("/api/v1/auth/refresh")
+    assert refresh_resp.status_code == 200
+    new_access = refresh_resp.json()["access_token"]
+    new_cookie = refresh_resp.cookies["resolveai_refresh_token"]
+
+    client.cookies.set("resolveai_refresh_token", new_cookie)
+    logout_resp = await client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {new_access}"},
+    )
+    assert logout_resp.status_code == 200
+    assert logout_resp.json()["revoked_count"] >= 1

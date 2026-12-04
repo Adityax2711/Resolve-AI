@@ -90,3 +90,14 @@ async def test_refund_investigation_api_lifecycle(
     run_resp = await client.get(f"/api/v1/agent/runs/{run_id}", headers=headers)
     assert run_resp.status_code == 200
     assert run_resp.json()["step_count"] >= 7
+
+    # Read-only paginated Case Directory endpoint
+    list_resp = await client.get(
+        "/api/v1/refunds",
+        params={"status": "AUTO_RESOLVED", "q": order.order_number, "limit": 10, "offset": 0},
+        headers=headers,
+    )
+    assert list_resp.status_code == 200
+    list_data = list_resp.json()
+    assert list_data["total"] >= 1
+    assert any(item["id"] == case_id for item in list_data["items"])

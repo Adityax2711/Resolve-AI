@@ -16,6 +16,9 @@ class _DummyRedis:
     async def aclose(self) -> None:
         return None
 
+    async def eval(self, *_args: object, **_kwargs: object) -> list[int]:
+        return [1, 60]
+
 
 async def test_health_endpoint_unit() -> None:
     """Verify /health returns 200 with configured offline defaults."""
@@ -77,6 +80,7 @@ async def test_protected_routes_require_bearer_token_unit() -> None:
         yield _DummySession()
 
     app.dependency_overrides[get_db_session] = _override_db
+    app.state.redis = _DummyRedis()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
         resp_policies = await ac.get("/api/v1/policies")

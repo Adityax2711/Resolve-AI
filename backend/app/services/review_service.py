@@ -1,5 +1,6 @@
 """Complete human-in-the-loop review lifecycle service with concurrency & safety guards."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -85,6 +86,17 @@ def _sync_run_telemetry(run: AgentRun, result_state: dict[str, Any]) -> str:
     return "completed"
 
 
+_CASE_RESUME_LOCKS: dict[uuid.UUID, asyncio.Lock] = {}
+
+
+def _get_case_resume_lock(case_id: uuid.UUID) -> asyncio.Lock:
+    lock = _CASE_RESUME_LOCKS.get(case_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _CASE_RESUME_LOCKS[case_id] = lock
+    return lock
+
+
 async def _resume_graph_after_review(
     session_factory: async_sessionmaker[AsyncSession],
     *,
@@ -96,49 +108,70 @@ async def _resume_graph_after_review(
     llm_provider: LLMProvider | None = None,
 ) -> tuple[RefundCase, AgentRun]:
     """Resume the paused LangGraph checkpoint and record resumption in audit logs."""
-    provider = llm_provider or get_llm_provider()
-    config: RunnableConfig = {
-        "configurable": {
-            "thread_id": thread_id,
-            "session_factory": session_factory,
-            "llm_provider": provider,
-        }
-    }
-    async with open_postgres_checkpointer(database_url) as checkpointer:
-        graph = build_investigation_graph(checkpointer=checkpointer)
-        result_state = await graph.ainvoke(Command(resume=resume_payload), config=config)
+    async with _get_case_resume_lock(case_id):
+        async with session_factory() as session:
+            existing_case = await session.scalar(
+                select(RefundCase).where(RefundCase.id == case_id)
+            )
+            existing_run = await session.scalar(
+                select(AgentRun)
+                .where(AgentRun.case_id == case_id)
+                .order_by(AgentRun.started_at.desc())
+                .limit(1)
+            )
+            if (
+                existing_case is not None
+                and existing_run is not None
+                and existing_case.status in ("HUMAN_RESOLVED", "REJECTED")
+                and existing_run.status == "completed"
+            ):
+                return existing_case, existing_run
 
-    async with session_factory() as session:
-        case = await session.scalar(select(RefundCase).where(RefundCase.id == case_id))
-        run = await session.scalar(
-            select(AgentRun)
-            .where(AgentRun.case_id == case_id)
-            .order_by(AgentRun.started_at.desc())
-            .limit(1)
-        )
-        if case is None or run is None:
-            raise EntityNotFoundError(f"Case or AgentRun missing after resume for {case_id}.")
-
-        wf_status = _sync_run_telemetry(run, result_state)
-        await append_audit_log(
-            session,
-            actor_type="human",
-            actor_id=str(reviewer_id),
-            action="WORKFLOW_RESUMED",
-            resource_type="agent_run",
-            resource_id=str(run.id),
-            case_id=case.id,
-            details={
+        provider = llm_provider or get_llm_provider()
+        config: RunnableConfig = {
+            "configurable": {
                 "thread_id": thread_id,
-                "decision": resume_payload.get("decision"),
-                "workflow_status": wf_status,
-                "case_status": case.status,
-            },
-        )
-        await session.commit()
-        await session.refresh(case)
-        await session.refresh(run)
-        return case, run
+                "session_factory": session_factory,
+                "llm_provider": provider,
+            }
+        }
+        async with open_postgres_checkpointer(database_url) as checkpointer:
+            graph = build_investigation_graph(checkpointer=checkpointer)
+            result_state = await graph.ainvoke(Command(resume=resume_payload), config=config)
+
+        async with session_factory() as session:
+            case = await session.scalar(select(RefundCase).where(RefundCase.id == case_id))
+            run = await session.scalar(
+                select(AgentRun)
+                .where(AgentRun.case_id == case_id)
+                .order_by(AgentRun.started_at.desc())
+                .limit(1)
+            )
+            if case is None or run is None:
+                raise EntityNotFoundError(
+                    f"Case or AgentRun missing after resume for {case_id}."
+                )
+
+            wf_status = _sync_run_telemetry(run, result_state)
+            await append_audit_log(
+                session,
+                actor_type="human",
+                actor_id=str(reviewer_id),
+                action="WORKFLOW_RESUMED",
+                resource_type="agent_run",
+                resource_id=str(run.id),
+                case_id=case.id,
+                details={
+                    "thread_id": thread_id,
+                    "decision": resume_payload.get("decision"),
+                    "workflow_status": wf_status,
+                    "case_status": case.status,
+                },
+            )
+            await session.commit()
+            await session.refresh(case)
+            await session.refresh(run)
+            return case, run
 
 
 async def list_reviews(
@@ -155,14 +188,27 @@ async def list_reviews(
     offset: int = 0,
 ) -> ReviewQueueResponse:
     """Query human reviews using SQL pagination, filtering, and sorting."""
+    ranked_risk_sq = (
+        select(
+            RiskAssessment.case_id.label("case_id"),
+            RiskAssessment.risk_score.label("risk_score"),
+            RiskAssessment.risk_tier.label("risk_tier"),
+            func.row_number()
+            .over(
+                partition_by=RiskAssessment.case_id,
+                order_by=RiskAssessment.created_at.desc(),
+            )
+            .label("rn"),
+        )
+        .subquery()
+    )
     latest_risk_sq = (
         select(
-            RiskAssessment.case_id,
-            RiskAssessment.risk_score,
-            RiskAssessment.risk_tier,
+            ranked_risk_sq.c.case_id,
+            ranked_risk_sq.c.risk_score,
+            ranked_risk_sq.c.risk_tier,
         )
-        .distinct(RiskAssessment.case_id)
-        .order_by(RiskAssessment.case_id, RiskAssessment.created_at.desc())
+        .where(ranked_risk_sq.c.rn == 1)
         .subquery()
     )
 

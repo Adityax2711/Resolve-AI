@@ -1,10 +1,13 @@
 """Validated environment settings for ResolveAI."""
 
+import ipaddress
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEV_DEFAULT_JWT_SECRET = "dev-only-change-this-secret-key-at-least-32-chars"
 
 
 class Settings(BaseSettings):
@@ -32,6 +35,8 @@ class Settings(BaseSettings):
     )
     db_pool_size: int = Field(default=10, ge=1, le=100)
     db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_pool_timeout: int = Field(default=30, ge=1, le=120)
+    db_pool_recycle: int = Field(default=1800, ge=60, le=86400)
     db_echo: bool = False
 
     # Redis
@@ -40,13 +45,22 @@ class Settings(BaseSettings):
 
     # Security & JWT
     jwt_secret_key: str = Field(
-        default="dev-only-change-this-secret-key-at-least-32-chars",
+        default=DEV_DEFAULT_JWT_SECRET,
         min_length=32,
     )
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_access_token_expire_minutes: int = Field(default=15, ge=1, le=10080)
     jwt_refresh_token_expire_days: int = Field(default=7, ge=1, le=90)
     allow_self_registration: bool = True
+
+    # Rate Limiting, Proxies & Security Headers
+    rate_limit_enabled: bool = True
+    rate_limit_fallback_mode: Literal["fail_closed", "memory"] = "fail_closed"
+    auth_rate_limit_per_minute: int = Field(default=20, ge=1, le=1000)
+    api_rate_limit_per_minute: int = Field(default=120, ge=1, le=10000)
+    trusted_proxy_cidrs: list[str] = Field(default_factory=list)
+    metrics_bearer_token: str = ""
+    hsts_max_age_seconds: int = Field(default=31536000, ge=0)
 
     # CORS
     cors_origins: list[str] = Field(
@@ -98,6 +112,38 @@ class Settings(BaseSettings):
         if not (value.startswith("redis://") or value.startswith("rediss://")):
             raise ValueError("REDIS_URL must start with 'redis://' or 'rediss://'.")
         return value
+
+    @field_validator("trusted_proxy_cidrs")
+    @classmethod
+    def validate_trusted_proxy_cidrs(cls, values: list[str]) -> list[str]:
+        """Validate that all configured trusted proxy entries are valid IP addresses or CIDRs."""
+        for entry in values:
+            ipaddress.ip_network(entry, strict=False)
+        return values
+
+    @model_validator(mode="after")
+    def validate_production_guardrails(self) -> "Settings":
+        """Enforce non-negotiable security guardrails outside local development/test."""
+        if self.app_env in ("staging", "production"):
+            if self.jwt_secret_key.strip() == DEV_DEFAULT_JWT_SECRET or len(
+                self.jwt_secret_key.strip()
+            ) < 32:
+                raise ValueError(
+                    "JWT_SECRET_KEY must be overridden with a unique 32+ char secret in "
+                    f"{self.app_env}."
+                )
+            if self.debug:
+                raise ValueError(f"DEBUG=true is forbidden when APP_ENV={self.app_env}.")
+            if any(origin.strip() == "*" for origin in self.cors_origins):
+                raise ValueError(
+                    f"Wildcard CORS origin '*' is forbidden when APP_ENV={self.app_env}."
+                )
+            if self.rate_limit_fallback_mode == "memory":
+                raise ValueError(
+                    "RATE_LIMIT_FALLBACK_MODE=memory is forbidden in staging/production; "
+                    "rate limiting must fail closed if Redis is unavailable."
+                )
+        return self
 
     @property
     def sync_database_url(self) -> str:

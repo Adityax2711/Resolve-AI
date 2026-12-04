@@ -1,0 +1,288 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdvisoryVsGateComparison } from "@/components/investigations/advisory-vs-gate";
+import { AppShell } from "@/components/layout/app-shell";
+import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/ui/states";
+import LoginPage from "@/app/login/page";
+import NewInvestigationPage from "@/app/investigations/new/page";
+import type { UserProfile } from "@/lib/types";
+
+const mockPush = vi.fn();
+const mockReplace = vi.fn();
+const mockSetAuthenticatedUser = vi.fn();
+const mockLogout = vi.fn();
+let mockCurrentUser: UserProfile | null = {
+  id: "u-analyst",
+  email: "analyst@resolveai.dev",
+  full_name: "Alex Analyst",
+  role: "analyst",
+  is_active: true,
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+vi.mock("next/link", () => ({
+  default: ({
+    href,
+    children,
+    className,
+  }: {
+    href: string;
+    children: React.ReactNode;
+    className?: string;
+  }) => (
+    <a href={href} className={className}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@/hooks/use-auth", () => ({
+  useAuth: () => ({
+    user: mockCurrentUser,
+    authenticated: Boolean(mockCurrentUser),
+    isLoading: false,
+    error: null,
+    logout: mockLogout,
+    setAuthenticatedUser: mockSetAuthenticatedUser,
+  }),
+}));
+
+describe("ResolveAI Frontend Components & Forms", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    mockCurrentUser = {
+      id: "u-analyst",
+      email: "analyst@resolveai.dev",
+      full_name: "Alex Analyst",
+      role: "analyst",
+      is_active: true,
+      created_at: "2026-01-01T00:00:00Z",
+    };
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("renders role-based navigation links according to RBAC hierarchy", () => {
+    const analyst: UserProfile = {
+      id: "1",
+      email: "analyst@resolveai.dev",
+      full_name: "Analyst",
+      role: "analyst",
+      is_active: true,
+      created_at: "2026-01-01T00:00:00Z",
+    };
+    const { rerender } = render(
+      <AppShell title="Operations Overview" user={analyst}>
+        <div>Child Content</div>
+      </AppShell>
+    );
+
+    const nav = within(screen.getByRole("navigation", { name: "Primary navigation" }));
+    expect(nav.getByText("Case Directory")).toBeInTheDocument();
+    expect(nav.getByText("New Investigation")).toBeInTheDocument();
+    expect(nav.getByText("Policy Library")).toBeInTheDocument();
+    expect(nav.queryByText("Human Review Center")).not.toBeInTheDocument();
+    expect(nav.queryByText("Audit Trail")).not.toBeInTheDocument();
+    expect(nav.queryByText("User Administration")).not.toBeInTheDocument();
+
+    rerender(
+      <AppShell title="Operations Overview" user={{ ...analyst, role: "reviewer" }}>
+        <div>Child Content</div>
+      </AppShell>
+    );
+    expect(nav.getByText("Human Review Center")).toBeInTheDocument();
+    expect(nav.queryByText("Audit Trail")).not.toBeInTheDocument();
+    expect(nav.queryByText("User Administration")).not.toBeInTheDocument();
+
+    rerender(
+      <AppShell title="Operations Overview" user={{ ...analyst, role: "admin" }}>
+        <div>Child Content</div>
+      </AppShell>
+    );
+    expect(nav.getByText("Human Review Center")).toBeInTheDocument();
+    expect(nav.getByText("Audit Trail")).toBeInTheDocument();
+    expect(nav.getByText("User Administration")).toBeInTheDocument();
+  });
+
+  it("renders error, empty, and loading UI state components cleanly", () => {
+    render(
+      <div>
+        <ErrorBanner title="API Denied" message="Missing required permission" />
+        <EmptyState title="No Cases Found" description="Adjust your search filters" />
+        <LoadingSkeleton rows={3} />
+      </div>
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("API Denied");
+    expect(screen.getByRole("alert")).toHaveTextContent("Missing required permission");
+    expect(screen.getByText("No Cases Found")).toBeInTheDocument();
+  });
+
+  it("renders AI advisory recommendation separately from deterministic gate authorization", () => {
+    render(
+      <AdvisoryVsGateComparison
+        currency="USD"
+        aiRecommendation={{
+          action: "approve_full",
+          reasoning: "Item arrived damaged within window.",
+          provider_mode: "mock",
+        }}
+        gateDecision={{
+          decision: "escalate_human",
+          authorized_for_auto_refund: false,
+          approved_amount_cents: 0,
+          currency: "USD",
+          reasons: ["Amount exceeds autonomous refund cap"],
+          rule_checks: { within_auto_cap: false },
+        }}
+      />
+    );
+
+    expect(screen.getByText("AI Advisory Recommendation")).toBeInTheDocument();
+    expect(screen.getByText("Advisory only — never authorizes financial funds")).toBeInTheDocument();
+    expect(screen.getByText(/Amount exceeds autonomous refund cap/)).toBeInTheDocument();
+  });
+
+  it("handles login errors and successful BFF sign-in without exposing JWTs in web storage", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Invalid email or password" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            user: {
+              id: "u-rev",
+              email: "reviewer@resolveai.dev",
+              full_name: "Riley Reviewer",
+              role: "reviewer",
+              is_active: true,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    render(<LoginPage />);
+
+    fireEvent.change(screen.getByLabelText(/Work Email/i), {
+      target: { value: "reviewer@resolveai.dev" },
+    });
+    fireEvent.change(screen.getByLabelText(/Password/i), {
+      target: { value: "WrongPassword!" },
+    });
+    fireEvent.submit(screen.getByRole("button", { name: /Sign In/i }).closest("form")!);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid email or password");
+
+    fireEvent.change(screen.getByLabelText(/Password/i), {
+      target: { value: "ResolveAI-Dev-2026!" },
+    });
+    fireEvent.submit(screen.getByRole("button", { name: /Sign In/i }).closest("form")!);
+
+    await waitFor(() => {
+      expect(mockSetAuthenticatedUser).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "reviewer" })
+      );
+      expect(mockReplace).toHaveBeenCalledWith("/");
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(localStorage.length).toBe(0);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("validates investigation amount input before calling backend API", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/backend/health")) {
+        return new Response(
+          JSON.stringify({
+            status: "ok",
+            service: "ResolveAI",
+            environment: "test",
+            llm_provider: "mock",
+            retrieval_mode: "postgres_fts",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/api/backend/ready")) {
+        return new Response(
+          JSON.stringify({ status: "ready", checks: { postgres: "ok", redis: "ok" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          case_id: "11111111-1111-1111-1111-111111111111",
+          case_number: "CASE-TEST1",
+          run_id: "22222222-2222-2222-2222-222222222222",
+          thread_id: "thread-1",
+          status: "AUTO_RESOLVED",
+          workflow_status: "completed",
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <NewInvestigationPage />
+      </QueryClientProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Customer Email/i), {
+      target: { value: "customer@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/Requested Amount/i), {
+      target: { value: "-10.555" },
+    });
+    fireEvent.change(screen.getByLabelText(/Customer Complaint/i), {
+      target: { value: "Item arrived cracked inside the box" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: /Run Investigation Workflow/i }).closest("form")!
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Enter a valid positive amount");
+    expect(
+      fetchSpy.mock.calls.some((c) => String(c[0]).includes("/refunds/investigate"))
+    ).toBe(false);
+
+    fireEvent.change(screen.getByLabelText(/Requested Amount/i), {
+      target: { value: "45.00" },
+    });
+    fireEvent.submit(
+      screen.getByRole("button", { name: /Run Investigation Workflow/i }).closest("form")!
+    );
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith("/investigations/11111111-1111-1111-1111-111111111111");
+    });
+    const invCall = fetchSpy.mock.calls.find((c) =>
+      String(c[0]).includes("/refunds/investigate")
+    );
+    expect(invCall).toBeDefined();
+    const callBody = JSON.parse(String(invCall?.[1]?.body));
+    expect(callBody.requested_amount_cents).toBe(4500);
+    expect(callBody.currency).toBe("USD");
+  });
+});

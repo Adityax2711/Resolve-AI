@@ -1,12 +1,13 @@
 """Orchestration service for running, retrying, and resuming refund investigations."""
 
+import hashlib
 import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent.checkpointer import open_postgres_checkpointer
@@ -78,6 +79,10 @@ async def start_investigation(
     """Create a RefundCase (idempotently) and execute the 9-node LangGraph workflow."""
     async with session_factory() as session:
         if request.idempotency_key:
+            lock_digest = hashlib.sha256(request.idempotency_key.encode("utf-8")).digest()[:8]
+            lock_key = int.from_bytes(lock_digest, "big", signed=True)
+            await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock_key})
+
             existing_case = await session.scalar(
                 select(RefundCase).where(RefundCase.idempotency_key == request.idempotency_key)
             )

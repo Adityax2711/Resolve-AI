@@ -101,3 +101,46 @@ def test_audit_hash_determinism_and_sensitivity() -> None:
     assert h1 == h2
     assert len(h1) == 64
     assert h1 != h_tampered
+
+
+def test_production_guardrails_reject_insecure_defaults() -> None:
+    """Reject dev JWT secret, debug mode, wildcard CORS, and memory rate-limit in prod."""
+    with pytest.raises(ValidationError, match="JWT_SECRET_KEY"):
+        Settings(app_env="production", debug=False)
+
+    with pytest.raises(ValidationError, match="DEBUG=true"):
+        Settings(
+            app_env="production",
+            debug=True,
+            jwt_secret_key="prod-unique-secret-key-at-least-32-characters-long",
+        )
+
+    with pytest.raises(ValidationError, match="Wildcard CORS"):
+        Settings(
+            app_env="production",
+            debug=False,
+            jwt_secret_key="prod-unique-secret-key-at-least-32-characters-long",
+            cors_origins=["*"],
+        )
+
+    with pytest.raises(ValidationError, match="RATE_LIMIT_FALLBACK_MODE=memory"):
+        Settings(
+            app_env="staging",
+            debug=False,
+            jwt_secret_key="staging-unique-secret-key-at-least-32-chars-long",
+            rate_limit_fallback_mode="memory",
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(trusted_proxy_cidrs=["not-a-valid-cidr"])
+
+    valid_prod = Settings(
+        app_env="production",
+        debug=False,
+        jwt_secret_key="prod-unique-secret-key-at-least-32-characters-long",
+        cors_origins=["https://ops.resolveai.example.com"],
+        rate_limit_fallback_mode="fail_closed",
+        trusted_proxy_cidrs=["10.0.0.0/8"],
+    )
+    assert valid_prod.app_env == "production"
+    assert valid_prod.rate_limit_fallback_mode == "fail_closed"

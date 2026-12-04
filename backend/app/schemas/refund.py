@@ -57,6 +57,15 @@ class RefundCaseResponse(BaseModel):
     resolved_at: datetime | None = None
 
 
+class RefundCaseListResponse(BaseModel):
+    """Paginated read-only case directory response."""
+
+    items: list[RefundCaseResponse]
+    total: int
+    limit: int
+    offset: int
+
+
 class RiskAssessmentSummary(BaseModel):
     """Persisted deterministic risk assessment record."""
 

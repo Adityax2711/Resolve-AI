@@ -39,6 +39,22 @@ async def create_refund(session: AsyncSession, params: CreateRefundInput) -> Cre
     if case is None:
         raise EntityNotFoundError(f"RefundCase {params.case_id} not found.")
 
+    # Re-check idempotency after acquiring the case row lock to prevent concurrent races.
+    locked_existing_tx = await session.scalar(
+        select(RefundTransaction).where(
+            RefundTransaction.idempotency_key == params.idempotency_key
+        )
+    )
+    if locked_existing_tx is not None:
+        return CreateRefundOutput(
+            transaction_id=locked_existing_tx.id,
+            idempotency_key=locked_existing_tx.idempotency_key,
+            amount_cents=locked_existing_tx.amount_cents,
+            currency=locked_existing_tx.currency,
+            status=locked_existing_tx.status,
+            idempotent_replay=True,
+        )
+
     order = await session.scalar(
         select(Order).where(Order.id == params.order_id).with_for_update()
     )

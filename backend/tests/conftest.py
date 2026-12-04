@@ -109,7 +109,11 @@ async def client(migrated_test_engine: AsyncEngine) -> AsyncIterator[AsyncClient
             yield session
 
     app.dependency_overrides[get_db_session] = _override_db
-    app.state.redis = create_redis_client()
+    redis_client = create_redis_client()
+    keys = await redis_client.keys("rl:*")
+    if keys:
+        await redis_client.delete(*keys)
+    app.state.redis = redis_client
     app.state.db_session_factory = session_factory
     app.state.database_url = _get_test_db_url()
 

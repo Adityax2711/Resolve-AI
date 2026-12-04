@@ -14,9 +14,11 @@ build/
 .env
 .env.local
 
-# Node / Next.js (future phases)
+# Node / Next.js & Playwright
 node_modules/
 .next/
+test-results/
+playwright-report/
 
 # Docker / OS
 .DS_Store

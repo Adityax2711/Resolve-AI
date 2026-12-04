@@ -2,7 +2,7 @@
 
 **ResolveAI** is an autonomous customer refund resolution platform with deterministic Python authorization controls and human-in-the-loop (HITL) oversight.
 
-> **Project Status**: **Phase 1 (Foundation & Infrastructure)**, **Phase 2 (AI Agent & Refund Investigation Engine)**, and **Phase 3 (API Integration, HITL & Observability)** implemented. Phases 4–5 (Next.js 6-page console and Playwright E2E) are planned next.
+> **Project Status**: **Phases 1–5 implemented and verified locally** (Foundation, LangGraph Engine, HITL/Observability API, Enterprise Frontend, Production Hardening, Automated E2E/Load Testing & CI/CD). Cloud deployment configurations are provided in `docker-compose.prod.yml` and `docs/deployment.md`.
 
 ---
 
@@ -23,39 +23,44 @@
 |---|---|
 | **Backend** | Python 3.11+, FastAPI, Pydantic v2, SQLAlchemy 2 (async), Alembic, `uv` |
 | **Database & Cache** | PostgreSQL 16 + `pgvector`, Redis 7 (or Memurai on Windows) |
-| **Security** | Argon2id password hashing, JWT Bearer auth, RBAC (`analyst`, `reviewer`, `senior_reviewer`, `admin`) |
-| **Agent Runtime *(Phase 2+)* ** | LangGraph, `AsyncPostgresSaver`, provider adapter (`mock`, OpenAI, Anthropic, Gemini) |
-| **Frontend *(Phase 4)* ** | Next.js, React, TypeScript, Tailwind CSS, TanStack Query |
-| **Monitoring & E2E *(Phase 5)* ** | OpenTelemetry, Prometheus, Grafana, Langfuse, Playwright, GitHub Actions |
+| **Security** | Argon2id password hashing, JWT Bearer auth, RBAC, Redis fail-closed rate limiting, security headers |
+| **Agent Runtime** | LangGraph, `AsyncPostgresSaver`, provider adapter (`mock`, OpenAI, Anthropic, Gemini) |
+| **Frontend** | Next.js 16 (`standalone` + `HttpOnly` BFF), React 19, TypeScript, Tailwind CSS, TanStack Query, Recharts, Lucide |
+| **Monitoring, QA & CI/CD** | OpenTelemetry, Prometheus, Grafana, Langfuse, Vitest, Playwright, Locust, Bandit, `pip-audit`, GitHub Actions |
 
 ---
 
-## Repository Structure (Phase 1)
+## Documentation Index
+
+- **[Architecture, ER & LangGraph Diagrams](docs/architecture.md)** — System topology, LangGraph 9-node + HITL flow, database ER diagram, and security invariants.
+- **[Cloud Deployment & Env Reference](docs/deployment.md)** — Free/low-cost cloud recommendations, full environment variable table, and `docker-compose.prod.yml` checklist.
+- **[Performance Baseline & Query Audit](docs/performance.md)** — Local single-node Locust measurements (`510` reqs, `0.00%` error rate) and database index assessment.
+- **[Operations & Incident Runbook](docs/runbook.md)** — Diagnostics for `/ready`, fail-closed `503` Redis alerts, `429` limits, audit-chain verification, and secret rotation.
+- **[Interactive Demo Guide](docs/demo-guide.md)** — End-to-end operator walkthrough in offline zero-key mode.
+
+---
+
+## Repository Structure
 
 ```text
 Resolve-AI/
 ├── .env.example
-├── .gitignore
-├── docker-compose.yml
-├── README.md
-└── backend/
-    ├── Dockerfile
-    ├── pyproject.toml
-    ├── alembic.ini
-    ├── alembic/
-    │   ├── env.py
-    │   └── versions/0001_initial_schema.py
-    ├── app/
-    │   ├── main.py                  # FastAPI entrypoint (/health, /ready, lifespan seeding)
-    │   ├── core/                    # Config, async DB, Redis, Argon2/JWT security, exceptions
-    │   ├── models/                  # 12 SQLAlchemy 2.0 ORM models
-    │   ├── schemas/                 # Pydantic v2 request/response DTOs
-    │   ├── services/                # Hash-chained audit log & PostgreSQL FTS policy search
-    │   ├── seeds/seed_data.py       # Idempotent synthetic users, customers, orders & policies
-    │   └── api/v1/                  # Auth (/auth/login, /auth/me) & policies (/policies)
-    └── tests/
-        ├── unit/                    # Config, security, audit hashing, ASGI health/auth unit tests
-        └── integration/             # Live Postgres + pgvector + Redis migration & audit tests
+├── .github/workflows/ci.yml         # Backend, frontend, Playwright E2E, and Docker CI jobs
+├── docker-compose.yml               # Full-stack local compose (+ observability profile)
+├── docker-compose.prod.yml          # Hardened production compose (non-root, secrets required)
+├── docs/                            # Architecture diagrams, deployment, performance, runbook, demo guide
+├── monitoring/                      # Prometheus scrape config & provisioned Grafana dashboard
+├── backend/
+│   ├── Dockerfile                   # Multi-stage python:3.12-slim non-root image (UID 10001)
+│   ├── pyproject.toml               # uv dependencies + bandit / pip-audit / locust / pytest
+│   ├── alembic/                     # Migrations 0001–0004 (Postgres + pgvector + triggers)
+│   ├── app/                         # FastAPI routes, middleware, LangGraph engine, services, tools
+│   └── tests/                       # Unit, integration, concurrency, security, observability, Locust
+└── frontend/
+    ├── Dockerfile                   # Multi-stage node:22-alpine standalone non-root image (UID 10001)
+    ├── src/                         # Next.js 16 App Router pages, BFF auth/SSE proxies, UI components
+    ├── tests/                       # Vitest component/form/RBAC tests & Node unit tests
+    └── e2e/                         # Playwright Chromium browser E2E suite
 ```
 
 ---
@@ -121,7 +126,8 @@ From `backend/`:
 ```bash
 uv run ruff check .
 uv run mypy app
-uv run pytest tests/unit -v
+uv run bandit -r app -ll
+uv run pip-audit
 uv run pytest -v
 ```
 
@@ -140,10 +146,13 @@ Default password for all seeded local accounts: `ResolveAI-Dev-2026!`
 
 ---
 
-## Five-Phase Implementation Roadmap
+## Five-Phase Implementation Summary
 
-- **Phase 1 — Foundation & Infrastructure** *(Implemented)*: FastAPI skeleton, 12 Postgres models, `pgvector` + FTS setup, Alembic migrations, append-only hash-chained `audit_logs`, JWT/RBAC auth, health/readiness probes.
-- **Phase 2 — Agent Engine & Guardrails** *(Implemented)*: 7 guarded tools, deterministic risk scoring & independent decision gate, `LLMProvider` adapter (`mock`, OpenAI, Anthropic, Gemini), 9-node LangGraph workflow with `AsyncPostgresSaver` HITL `interrupt`/`resume`, and investigation APIs.
+- **Phase 1 — Foundation & Infrastructure**: FastAPI skeleton, SQLAlchemy 2 async models, `pgvector` + FTS setup, Alembic migrations, append-only hash-chained `audit_logs`, JWT/RBAC auth, health/readiness probes.
+- **Phase 2 — Agent Engine & Guardrails**: Guarded investigation/refund tools, deterministic risk scoring & independent decision gate, `LLMProvider` adapter (`mock`, OpenAI, Anthropic, Gemini), 9-node LangGraph workflow with `AsyncPostgresSaver` HITL `interrupt`/`resume`, and investigation APIs.
+- **Phase 3 — API Integration, HITL & Observability**: Short-lived JWT + rotating/revocable refresh tokens, permission-based RBAC, full `/api/v1/reviews` HITL lifecycle with concurrency protection & deterministic revalidation, SSE `/events` live stream, database-backed `/analytics` & redacted `/audit-logs`, Langfuse AI tracing, OpenTelemetry, Prometheus `/metrics`, and Grafana dashboards.
+- **Phase 4 — Enterprise Operations Console (`frontend/`)**: Next.js 16 + Tailwind + TanStack Query UI with `HttpOnly` cookie BFF auth, Operations Dashboard, Case Directory (`GET /api/v1/refunds`), Live SSE Investigation Workspace, Human Review Center, Policy Library, Audit Trail, and User Administration.
+- **Phase 5 — Production Readiness, Security, E2E, Load & CI/CD**: Production config guardrails, Redis fail-closed rate limiting with trusted-proxy anti-spoofing, HTTP security headers, sanitized 500 error responses with `X-Request-ID`, BFF refresh-race coalescing, concurrent DB idempotency/review tests, Vitest component tests, Playwright E2E suite, Locust load baseline, hardened non-root Dockerfiles, `docker-compose.prod.yml`, GitHub Actions CI, and operational docs.
 
 ---
 
@@ -195,8 +204,6 @@ curl -X POST http://localhost:8000/api/v1/refunds/investigate \
     "currency": "USD"
   }'
 ```
-- **Phase 3 — API Integration, HITL & Observability** *(Implemented)*: Short-lived JWT + rotating/revocable refresh tokens, permission-based RBAC, full `/api/v1/reviews` HITL lifecycle with concurrency 
-protection & deterministic revalidation, SSE `/events` live stream, database-backed `/analytics` & redacted `/audit-logs`, Langfuse AI tracing (with PII/secret redaction), OpenTelemetry, Prometheus `/metrics`, and Grafana dashboards.
 
 ---
 
@@ -244,5 +251,39 @@ Start core stack + Prometheus (`:9090`) + Grafana (`:3001`):
 docker-compose --profile observability up --build -d
 ```
 Open Grafana at `http://localhost:3001` (sign in with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`) to view the provisioned **ResolveAI — Operational & AI Observability** dashboard.
-- **Phase 4 — Enterprise SaaS Frontend**: Next.js + Tailwind + TanStack Query customer portal (`/submit`) and 6-page operator console.
-- **Phase 5 — Observability, E2E & CI/CD**: OpenTelemetry, Prometheus, Grafana, optional Langfuse, Playwright E2E suite, and GitHub Actions.
+
+---
+
+## Phase 4: Enterprise Operations Console (`frontend/`)
+
+- **Secure `HttpOnly` Cookie BFF**: All browser requests call Next.js Route Handlers (`/api/auth/*`, `/api/backend/[...path]`, `/api/sse/refunds/[caseId]`). Access and refresh tokens remain in `HttpOnly` cookies and are never stored in `localStorage` or `sessionStorage`.
+- **Pages**:
+  - `/login` & `/register` (self-registration always creates an `analyst` account)
+  - `/` (Operations Overview — live `/analytics/*` KPIs & per-currency totals)
+  - `/cases` (Paginated Case Directory via `GET /api/v1/refunds`)
+  - `/investigations/new` & `/investigations/[caseId]` (9-node LangGraph timeline, live SSE `/events`, AI advisory vs. Deterministic Decision Gate comparison)
+  - `/reviews` & `/reviews/[reviewId]` (Human Review Center with assign, approve + deterministic revalidation, reject, request-information, escalate, and optimistic `version` checks)
+  - `/policies` (Policy Library & retrieval mode search)
+  - `/audit-logs` (`senior_reviewer` / `admin` read-only redacted SHA-256 hash-chain inspector)
+  - `/admin/users` (`admin` role & status management)
+
+### Running the Frontend Locally
+
+1. Ensure PostgreSQL, Redis, and the FastAPI backend (`http://127.0.0.1:8000`) are running.
+2. Start the Next.js console:
+   ```bash
+   cd frontend
+   cp .env.example .env.local
+   npm install
+   npm run dev
+   ```
+3. Run frontend checks (`frontend/`):
+   ```bash
+   npx tsc --noEmit
+   npm run lint
+   npm test
+   npm audit --omit=dev
+   npm run build
+   npx playwright test
+   ```
+4. Open `http://localhost:3000`.

@@ -1,14 +1,15 @@
 """Refund investigation, status, retry, and human review API endpoints."""
 
 import uuid
-from typing import cast
+from datetime import datetime
+from typing import Annotated, cast
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import asc, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.deps import AnalystUser, DbSession, ReviewerUser, get_redis
+from app.api.deps import AnalystUser, DbSession, ReviewerUser, get_redis, require_permission
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal
 from app.core.exceptions import (
@@ -17,6 +18,7 @@ from app.core.exceptions import (
     RefundAuthorizationError,
     WorkflowTransitionError,
 )
+from app.core.permissions import Permission
 from app.models.agent_run import AgentRun
 from app.models.customer_message import CustomerMessage
 from app.models.human_review import HumanReview
@@ -32,6 +34,7 @@ from app.schemas.refund import (
     InvestigateRefundRequest,
     InvestigateRefundResponse,
     InvestigationDetailResponse,
+    RefundCaseListResponse,
     RefundCaseResponse,
     RefundTransactionSummary,
     RiskAssessmentSummary,
@@ -69,6 +72,60 @@ def _ensure_case_access(case: RefundCase, user: User) -> None:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Not authorized to access this restricted case.",
         )
+
+
+@router.get("", response_model=RefundCaseListResponse)
+async def list_refund_cases(
+    current_user: Annotated[User, Depends(require_permission(Permission.CASE_READ))],
+    session: DbSession,
+    status_filter: Annotated[str | None, Query(alias="status", max_length=32)] = None,
+    category: Annotated[str | None, Query(max_length=64)] = None,
+    priority: Annotated[str | None, Query(max_length=16)] = None,
+    q: Annotated[str | None, Query(max_length=128)] = None,
+    created_from: Annotated[datetime | None, Query()] = None,
+    created_to: Annotated[datetime | None, Query()] = None,
+    sort_dir: Annotated[str, Query(pattern="^(asc|desc)$")] = "desc",
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> RefundCaseListResponse:
+    """List refund investigation cases with SQL filtering, pagination, and role scoping."""
+    stmt = select(RefundCase)
+    if current_user.role == "analyst":
+        stmt = stmt.where(
+            or_(RefundCase.assigned_to.is_(None), RefundCase.assigned_to == current_user.id)
+        )
+    if status_filter:
+        stmt = stmt.where(RefundCase.status == status_filter)
+    if category:
+        stmt = stmt.where(RefundCase.category == category)
+    if priority:
+        stmt = stmt.where(RefundCase.priority == priority)
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                RefundCase.case_number.ilike(pattern),
+                RefundCase.submitted_order_ref.ilike(pattern),
+            )
+        )
+    if created_from is not None:
+        stmt = stmt.where(RefundCase.created_at >= created_from)
+    if created_to is not None:
+        stmt = stmt.where(RefundCase.created_at <= created_to)
+
+    total = int((await session.scalar(select(func.count()).select_from(stmt.subquery()))) or 0)
+    order_fn = asc if sort_dir.lower() == "asc" else desc
+    rows = (
+        await session.execute(
+            stmt.order_by(order_fn(RefundCase.created_at)).limit(limit).offset(offset)
+        )
+    ).scalars().all()
+    return RefundCaseListResponse(
+        items=[RefundCaseResponse.model_validate(c) for c in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(
