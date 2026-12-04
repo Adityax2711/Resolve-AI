@@ -1,12 +1,18 @@
 """ResolveAI FastAPI application entrypoint."""
 
+import asyncio
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.agent.checkpointer import open_postgres_checkpointer
 from app.api.deps import DbSession, get_redis
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
@@ -25,10 +31,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Manage Redis client, optional startup seeding, and clean resource shutdown."""
     settings = get_settings()
     app.state.redis = create_redis_client()
+    app.state.db_session_factory = AsyncSessionLocal
+    app.state.database_url = settings.database_url
 
     if settings.seed_on_startup:
         async with AsyncSessionLocal() as session:
             await seed_database(session)
+        async with open_postgres_checkpointer(settings.database_url, setup_tables=True):
+            pass
 
     try:
         yield

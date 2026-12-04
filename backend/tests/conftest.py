@@ -2,7 +2,11 @@
 
 import asyncio
 import os
+import sys
 from collections.abc import AsyncIterator
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 import pytest_asyncio
 from alembic.config import Config
@@ -16,6 +20,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from alembic import command
+from app.agent.checkpointer import open_postgres_checkpointer
 from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.redis import create_redis_client
@@ -66,6 +71,9 @@ async def migrated_test_engine() -> AsyncIterator[AsyncEngine]:
     async with session_factory() as session:
         await seed_database(session)
 
+    async with open_postgres_checkpointer(test_url, setup_tables=True):
+        pass
+
     try:
         yield engine
     finally:
@@ -102,6 +110,8 @@ async def client(migrated_test_engine: AsyncEngine) -> AsyncIterator[AsyncClient
 
     app.dependency_overrides[get_db_session] = _override_db
     app.state.redis = create_redis_client()
+    app.state.db_session_factory = session_factory
+    app.state.database_url = _get_test_db_url()
 
     transport = ASGITransport(app=app)
     try:

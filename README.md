@@ -2,7 +2,7 @@
 
 **ResolveAI** is an autonomous customer refund resolution platform with deterministic Python authorization controls and human-in-the-loop (HITL) oversight.
 
-> **Project Status**: **Phase 1 (Foundation & Infrastructure)** implemented. Phases 2–5 (LangGraph 9-node workflow, guarded tools, durable runner, Next.js 6-page console, and observability) are planned next.
+> **Project Status**: **Phase 1 (Foundation & Infrastructure)** and **Phase 2 (AI Agent & Refund Investigation Engine)** implemented. Phases 3–5 (durable `workflow_jobs` runner, Next.js 6-page console, and observability) are planned next.
 
 ---
 
@@ -143,7 +143,58 @@ Default password for all seeded local accounts: `ResolveAI-Dev-2026!`
 ## Five-Phase Implementation Roadmap
 
 - **Phase 1 — Foundation & Infrastructure** *(Implemented)*: FastAPI skeleton, 12 Postgres models, `pgvector` + FTS setup, Alembic migrations, append-only hash-chained `audit_logs`, JWT/RBAC auth, health/readiness probes.
-- **Phase 2 — Agent Engine & Guardrails** *(Next)*: 7 guarded tools, deterministic risk scoring & independent decision gate, `LLMProviderAdapter`, and 9-node LangGraph workflow with `AsyncPostgresSaver` HITL `interrupt`/`resume`.
+- **Phase 2 — Agent Engine & Guardrails** *(Implemented)*: 7 guarded tools, deterministic risk scoring & independent decision gate, `LLMProvider` adapter (`mock`, OpenAI, Anthropic, Gemini), 9-node LangGraph workflow with `AsyncPostgresSaver` HITL `interrupt`/`resume`, and investigation APIs.
+
+---
+
+## Phase 2: AI Agent & Refund Investigation Engine
+
+### 9-Node LangGraph Workflow
+
+1. `classify` — Classifies complaint category and extracts order/amount entities via `LLMProvider`.
+2. `gather_evidence` — Calls `lookup_order` and `get_customer_history` with provenance tracking.
+3. `check_policy` — Calls `search_refund_policy` (PostgreSQL FTS fallback or `pgvector` hybrid) and evaluates policy window.
+4. `assess_risk` — Calls `run_fraud_check` for deterministic 0–100 risk scoring (no LLM-invented fraud).
+5. `recommend` — Generates an advisory `RecommendationOutput` (never financial authorization).
+6. `decision_gate` — Evaluates deterministic Python authorization rules (`integer` minor units + currency, configurable `AUTONOMOUS_REFUND_CAP_CENTS=15000`).
+7. `execute_refund` — Calls `create_refund` (re-validates authorization, locks `orders` row, enforces `idempotency_key`, writes `audit_logs`).
+8. `queue_for_human` — Calls `escalate_case` and pauses via LangGraph `interrupt()` at PostgreSQL checkpoint.
+9. `notify_customer` — Calls `send_customer_message` with idempotency key and synthetic delivery.
+
+### Phase 2 Environment Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `LLM_PROVIDER` | `mock` | `mock`, `openai`, `anthropic`, or `gemini` |
+| `LLM_MODEL` | `""` | Optional model override per provider |
+| `LLM_TIMEOUT_SECONDS` | `30` | Provider HTTP timeout |
+| `LLM_MAX_RETRIES` | `2` | Bounded retry count on transient failures |
+| `RETRIEVAL_MODE` | `postgres_fts` | `postgres_fts` (keyword) or `hybrid_pgvector_fts` |
+| `EMBEDDING_PROVIDER` | `none` | `none`, `openai`, or `gemini` |
+| `EMBEDDING_DIMENSIONS` | `1536` | Configurable vector dimension |
+| `AUTONOMOUS_REFUND_CAP_CENTS` | `15000` | Default auto-refund cap (USD 150.00) |
+| `RISK_AUTO_APPROVE_MAX_SCORE` | `35` | Maximum risk score for autonomous approval |
+
+### Example Investigation Request
+
+```bash
+# 1. Authenticate as analyst
+TOKEN=$(curl -s -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"analyst@resolveai.dev","password":"ResolveAI-Dev-2026!"}' | jq -r .access_token)
+
+# 2. Start refund investigation
+curl -X POST http://localhost:8000/api/v1/refunds/investigate \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "customer_email": "alice.johnson@example.com",
+    "order_ref": "ORD-10001",
+    "reason_text": "My ceramic mug arrived cracked in the box.",
+    "requested_amount_cents": 4500,
+    "currency": "USD"
+  }'
+```
 - **Phase 3 — Durable Workflow Runner & Core APIs**: PostgreSQL `workflow_jobs` worker, public refund submission, Case Inbox & SSE stream, Human Review Center API, live analytics, and Simulation Lab API.
 - **Phase 4 — Enterprise SaaS Frontend**: Next.js + Tailwind + TanStack Query customer portal (`/submit`) and 6-page operator console.
 - **Phase 5 — Observability, E2E & CI/CD**: OpenTelemetry, Prometheus, Grafana, optional Langfuse, Playwright E2E suite, and GitHub Actions.

@@ -24,10 +24,11 @@ class PolicyResponse(BaseModel):
 
 
 class PolicySearchResult(BaseModel):
-    """Ranked policy search result."""
+    """Ranked policy search result with relevant passage."""
 
     policy: PolicyResponse
     score: float
+    passage: str | None = None
 
 
 class PolicySearchResponse(BaseModel):

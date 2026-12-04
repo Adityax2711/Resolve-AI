@@ -53,9 +53,17 @@ class Settings(BaseSettings):
     # Bootstrapping & Guardrails
     seed_on_startup: bool = True
     llm_provider: Literal["mock", "openai", "anthropic", "gemini"] = "mock"
+    llm_model: str = ""
+    llm_timeout_seconds: float = Field(default=30.0, ge=1.0, le=300.0)
+    llm_max_retries: int = Field(default=2, ge=0, le=5)
     retrieval_mode: Literal["postgres_fts", "hybrid_pgvector_fts"] = "postgres_fts"
+    embedding_provider: Literal["none", "openai", "gemini"] = "none"
+    embedding_model: str = ""
+    embedding_dimensions: int = Field(default=1536, ge=64, le=4096)
     autonomous_refund_cap_cents: int = Field(default=15000, ge=100)
     reviewer_refund_cap_cents: int = Field(default=50000, ge=100)
+    risk_auto_approve_max_score: int = Field(default=35, ge=0, le=100)
+    default_currency: str = Field(default="USD", min_length=3, max_length=8)
 
     # Optional external API keys (never required in mock/FTS local mode)
     openai_api_key: str = ""

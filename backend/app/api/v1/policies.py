@@ -3,9 +3,8 @@
 from fastapi import APIRouter, Query
 
 from app.api.deps import AnalystUser, DbSession
-from app.core.config import get_settings
 from app.schemas.policy import PolicyResponse, PolicySearchResponse, PolicySearchResult
-from app.services.policy_service import list_policies, search_policies_fts
+from app.services.policy_service import list_policies, search_policies_hybrid
 
 router = APIRouter(prefix="/policies", tags=["policies"])
 
@@ -28,14 +27,22 @@ async def search_policies(
     category: str | None = Query(default=None, max_length=64),
     top_k: int = Query(default=3, ge=1, le=20),
 ) -> PolicySearchResponse:
-    """Search active refund policies using PostgreSQL FTS."""
-    settings = get_settings()
-    matches = await search_policies_fts(session, query=q, category=category, top_k=top_k)
+    """Search active refund policies using configured retrieval mode."""
+    actual_mode, matches = await search_policies_hybrid(
+        session,
+        query=q,
+        category=category,
+        top_k=top_k,
+    )
     return PolicySearchResponse(
-        retrieval_mode=settings.retrieval_mode,
+        retrieval_mode=actual_mode,
         query=q,
         results=[
-            PolicySearchResult(policy=PolicyResponse.model_validate(policy), score=score)
-            for policy, score in matches
+            PolicySearchResult(
+                policy=PolicyResponse.model_validate(policy),
+                score=score,
+                passage=passage,
+            )
+            for policy, score, passage in matches
         ],
     )
