@@ -203,3 +203,114 @@ def evaluate_refund_authorization(inp: AuthorizationInput) -> AuthorizationDecis
         reasons=reasons or ["Deterministic gate requires human review."],
         rule_checks=checks,
     )
+
+
+class HumanReviewAuthorizationInput(BaseModel):
+    """Inputs for deterministic revalidation during human reviewer approval."""
+
+    order_found: bool
+    order_status: str | None = None
+    order_total_amount_cents: int | None = Field(default=None, ge=0)
+    order_refunded_amount_cents: int = Field(default=0, ge=0)
+    order_currency: str | None = None
+
+    approved_amount_cents: int = Field(gt=0)
+    requested_currency: str | None = None
+    policy_within_window: bool | None = None
+
+    risk_tier: str = "medium"
+    review_status: str = "pending"
+    reviewer_role: str
+    reviewer_refund_cap_cents: int = Field(default=50000, gt=0)
+
+
+class HumanReviewAuthorizationResult(BaseModel):
+    """Deterministic revalidation result for human review approval."""
+
+    authorized: bool
+    requires_senior_escalation: bool = False
+    approved_amount_cents: int = 0
+    currency: str
+    reasons: list[str] = Field(default_factory=list)
+    rule_checks: dict[str, bool] = Field(default_factory=dict)
+
+
+def evaluate_human_review_authorization(
+    inp: HumanReviewAuthorizationInput,
+) -> HumanReviewAuthorizationResult:
+    """Independently revalidate deterministic refund rules before human approval executes."""
+    currency = (inp.order_currency or inp.requested_currency or "USD").upper()
+    reasons: list[str] = []
+    checks: dict[str, bool] = {
+        "order_exists": inp.order_found,
+        "order_status_eligible": False,
+        "currency_matches": False,
+        "remaining_balance_sufficient": False,
+        "policy_window_not_expired": inp.policy_within_window is not False,
+        "reviewer_role_permitted": False,
+    }
+
+    if not inp.order_found or inp.order_total_amount_cents is None:
+        reasons.append("Order record missing; refund cannot be authorized.")
+        return HumanReviewAuthorizationResult(
+            authorized=False,
+            currency=currency,
+            reasons=reasons,
+            rule_checks=checks,
+        )
+
+    remaining_cents = inp.order_total_amount_cents - inp.order_refunded_amount_cents
+    checks["order_status_eligible"] = inp.order_status in ("delivered", "partially_refunded")
+    if not checks["order_status_eligible"]:
+        reasons.append(f"Order status '{inp.order_status}' is not eligible for refund.")
+
+    checks["currency_matches"] = (
+        inp.order_currency is not None
+        and (
+            inp.requested_currency is None
+            or inp.order_currency.upper() == inp.requested_currency.upper()
+        )
+    )
+    if not checks["currency_matches"]:
+        reasons.append(
+            f"Currency mismatch: order={inp.order_currency}, requested={inp.requested_currency}."
+        )
+
+    checks["remaining_balance_sufficient"] = 0 < inp.approved_amount_cents <= remaining_cents
+    if not checks["remaining_balance_sufficient"]:
+        reasons.append(
+            f"Approved amount {inp.approved_amount_cents} {currency} exceeds remaining balance "
+            f"({remaining_cents} {currency})."
+        )
+
+    if not checks["policy_window_not_expired"]:
+        reasons.append("Refund request is outside the applicable policy window.")
+
+    needs_senior = (
+        inp.risk_tier == "critical"
+        or inp.review_status == "escalated"
+        or (
+            inp.reviewer_role == "reviewer"
+            and inp.approved_amount_cents > inp.reviewer_refund_cap_cents
+        )
+    )
+    if inp.reviewer_role in ("senior_reviewer", "admin"):
+        checks["reviewer_role_permitted"] = True
+        needs_senior = False
+    elif inp.reviewer_role == "reviewer" and not needs_senior:
+        checks["reviewer_role_permitted"] = True
+    else:
+        reasons.append(
+            "Senior reviewer or admin authorization required for this risk tier, "
+            "escalation state, or amount."
+        )
+
+    authorized = all(checks.values())
+    return HumanReviewAuthorizationResult(
+        authorized=authorized,
+        requires_senior_escalation=needs_senior and not checks["reviewer_role_permitted"],
+        approved_amount_cents=inp.approved_amount_cents if authorized else 0,
+        currency=currency,
+        reasons=reasons or ["All deterministic human-review authorization checks passed."],
+        rule_checks=checks,
+    )

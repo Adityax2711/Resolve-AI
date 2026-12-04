@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_session
+from app.core.permissions import Permission, has_permission
 from app.core.security import decode_access_token, role_has_permission
 from app.models.user import User
 
@@ -27,7 +28,7 @@ async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> User:
-    """Validate Bearer JWT token and load active operator user."""
+    """Validate Bearer JWT access token and load user."""
     if credentials is None or not credentials.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -54,11 +55,26 @@ async def get_current_user(
     return user
 
 
+async def get_current_active_user(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> User:
+    """Ensure the authenticated user account is active."""
+    if not current_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Inactive user account",
+        )
+    return current_user
+
+
+require_authenticated_user = get_current_active_user
+
+
 def require_role(minimum_role: str) -> Callable[[User], Awaitable[User]]:
     """Dependency factory enforcing RBAC minimum role hierarchy."""
 
     async def _role_guard(
-        current_user: Annotated[User, Depends(get_current_user)],
+        current_user: Annotated[User, Depends(get_current_active_user)],
     ) -> User:
         if not role_has_permission(current_user.role, minimum_role):
             raise HTTPException(
@@ -70,8 +86,24 @@ def require_role(minimum_role: str) -> Callable[[User], Awaitable[User]]:
     return _role_guard
 
 
+def require_permission(permission: Permission) -> Callable[[User], Awaitable[User]]:
+    """Dependency factory enforcing explicit permission checks (deny by default)."""
+
+    async def _permission_guard(
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> User:
+        if not has_permission(current_user.role, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing required permission '{permission.value}'",
+            )
+        return current_user
+
+    return _permission_guard
+
+
 DbSession = Annotated[AsyncSession, Depends(get_db_session)]
-CurrentUser = Annotated[User, Depends(get_current_user)]
+CurrentUser = Annotated[User, Depends(get_current_active_user)]
 AnalystUser = Annotated[User, Depends(require_role("analyst"))]
 ReviewerUser = Annotated[User, Depends(require_role("reviewer"))]
 SeniorReviewerUser = Annotated[User, Depends(require_role("senior_reviewer"))]

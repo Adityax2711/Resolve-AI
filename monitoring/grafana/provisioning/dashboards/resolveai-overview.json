@@ -1,0 +1,125 @@
+{
+  "uid": "resolveai-overview",
+  "title": "ResolveAI — Operational & AI Observability",
+  "description": "API throughput, latency, refund investigations, human reviews, and LLM telemetry from Prometheus.",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "API Request Rate (req/s)",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 7 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "sum(rate(http_requests_total[1m])) by (method)", "legendFormat": "{{method}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "API Latency p95 / p50 (s)",
+      "gridPos": { "x": 8, "y": 0, "w": 8, "h": 7 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95" },
+        { "expr": "histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p50" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "API Error Rate (5xx / 4xx)",
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 7 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "sum(rate(http_requests_total{status_code=~\"5..\"}[5m]))", "legendFormat": "5xx" },
+        { "expr": "sum(rate(http_requests_total{status_code=~\"4..\"}[5m]))", "legendFormat": "4xx" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Total Refund Investigations",
+      "gridPos": { "x": 0, "y": 7, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "sum(refund_cases_total)", "legendFormat": "Total" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Investigation Outcomes (Completed vs Failed)",
+      "gridPos": { "x": 6, "y": 7, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "sum(increase(investigation_runs_total[15m])) by (status)", "legendFormat": "{{status}}" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Average Investigation Duration (s)",
+      "gridPos": { "x": 12, "y": 7, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "rate(investigation_duration_seconds_sum[5m]) / clamp_min(rate(investigation_duration_seconds_count[5m]), 1)", "legendFormat": "avg_duration_s" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Pending Human Reviews",
+      "gridPos": { "x": 18, "y": 7, "w": 6, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "pending_reviews", "legendFormat": "Pending" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Simulated Refund Activity by Currency & Source",
+      "gridPos": { "x": 0, "y": 12, "w": 8, "h": 7 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "sum(increase(simulated_refunds_total[15m])) by (currency, authorization_source)", "legendFormat": "{{currency}} ({{authorization_source}})" }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "LLM Request Volume by Provider",
+      "gridPos": { "x": 8, "y": 12, "w": 8, "h": 7 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "sum(rate(llm_requests_total[5m])) by (provider, operation)", "legendFormat": "{{provider}}/{{operation}}" }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "LLM Latency (p95) & Errors",
+      "gridPos": { "x": 16, "y": 12, "w": 8, "h": 7 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum(rate(llm_request_duration_seconds_bucket[5m])) by (le, provider))", "legendFormat": "p95 {{provider}}" },
+        { "expr": "sum(rate(llm_errors_total[5m])) by (provider)", "legendFormat": "errors {{provider}}" }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Database & Redis Errors",
+      "gridPos": { "x": 0, "y": 19, "w": 24, "h": 5 },
+      "datasource": { "type": "prometheus", "uid": "resolveai-prometheus" },
+      "targets": [
+        { "expr": "sum(rate(database_errors_total[5m]))", "legendFormat": "db_errors" },
+        { "expr": "sum(rate(redis_errors_total[5m]))", "legendFormat": "redis_errors" }
+      ]
+    }
+  ]
+}

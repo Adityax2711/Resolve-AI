@@ -36,6 +36,7 @@ class Settings(BaseSettings):
 
     # Redis
     redis_url: str = "redis://127.0.0.1:6379/0"
+    sse_heartbeat_seconds: float = Field(default=15.0, ge=0.2, le=120.0)
 
     # Security & JWT
     jwt_secret_key: str = Field(
@@ -43,7 +44,9 @@ class Settings(BaseSettings):
         min_length=32,
     )
     jwt_algorithm: Literal["HS256", "HS384", "HS512"] = "HS256"
-    jwt_access_token_expire_minutes: int = Field(default=480, ge=5, le=10080)
+    jwt_access_token_expire_minutes: int = Field(default=15, ge=1, le=10080)
+    jwt_refresh_token_expire_days: int = Field(default=7, ge=1, le=90)
+    allow_self_registration: bool = True
 
     # CORS
     cors_origins: list[str] = Field(
@@ -64,6 +67,16 @@ class Settings(BaseSettings):
     reviewer_refund_cap_cents: int = Field(default=50000, ge=100)
     risk_auto_approve_max_score: int = Field(default=35, ge=0, le=100)
     default_currency: str = Field(default="USD", min_length=3, max_length=8)
+
+    # Observability (Langfuse, OpenTelemetry, Prometheus)
+    langfuse_enabled: bool = False
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    otel_enabled: bool = False
+    otel_service_name: str = "resolveai-backend"
+    otel_exporter_otlp_endpoint: str = ""
+    metrics_enabled: bool = True
 
     # Optional external API keys (never required in mock/FTS local mode)
     openai_api_key: str = ""

@@ -3,10 +3,10 @@
 from sqlalchemy import Boolean, CheckConstraint, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.models.base import Base, CreatedAtMixin, UUIDPrimaryKeyMixin
+from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
-class User(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
+class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """Internal operator, reviewer, or administrator user."""
 
     __tablename__ = "users"

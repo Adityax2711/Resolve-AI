@@ -3,11 +3,13 @@
 import uuid
 from typing import cast
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.deps import AnalystUser, DbSession, ReviewerUser
+from app.api.deps import AnalystUser, DbSession, ReviewerUser, get_redis
+from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal
 from app.core.exceptions import (
     AuthorizationError,
@@ -21,6 +23,7 @@ from app.models.human_review import HumanReview
 from app.models.refund_case import RefundCase
 from app.models.refund_transaction import RefundTransaction
 from app.models.risk_assessment import RiskAssessment
+from app.models.user import User
 from app.schemas.refund import (
     CustomerMessageSummary,
     HumanReviewDecisionRequest,
@@ -34,6 +37,7 @@ from app.schemas.refund import (
     RiskAssessmentSummary,
     WorkflowStatusResponse,
 )
+from app.services.event_service import stream_case_events
 from app.services.investigation_service import (
     retry_investigation,
     start_investigation,
@@ -54,6 +58,19 @@ def _get_database_url(request: Request) -> str | None:
     return cast(str | None, getattr(request.app.state, "database_url", None))
 
 
+def _ensure_case_access(case: RefundCase, user: User) -> None:
+    """Prevent analysts from accessing cases explicitly assigned to another user."""
+    if (
+        user.role == "analyst"
+        and case.assigned_to is not None
+        and case.assigned_to != user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not authorized to access this restricted case.",
+        )
+
+
 @router.post(
     "/investigate",
     response_model=InvestigateRefundResponse,
@@ -71,6 +88,7 @@ async def investigate_refund(
         request=payload,
         actor_id=str(current_user.id),
         database_url=_get_database_url(request),
+        redis_client=get_redis(request),
     )
     return InvestigateRefundResponse(
         case_id=case.id,
@@ -86,26 +104,28 @@ async def investigate_refund(
 @router.get("/{case_id}", response_model=RefundCaseResponse)
 async def get_refund_case(
     case_id: uuid.UUID,
-    _current_user: AnalystUser,
+    current_user: AnalystUser,
     session: DbSession,
 ) -> RefundCaseResponse:
     """Retrieve refund case details and current status."""
     case = await session.scalar(select(RefundCase).where(RefundCase.id == case_id))
     if case is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Refund case not found")
+    _ensure_case_access(case, current_user)
     return RefundCaseResponse.model_validate(case)
 
 
 @router.get("/{case_id}/investigation", response_model=InvestigationDetailResponse)
 async def get_refund_investigation(
     case_id: uuid.UUID,
-    _current_user: AnalystUser,
+    current_user: AnalystUser,
     session: DbSession,
 ) -> InvestigationDetailResponse:
     """Retrieve full investigation results, evidence, risk assessments, and outcomes."""
     case = await session.scalar(select(RefundCase).where(RefundCase.id == case_id))
     if case is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Refund case not found")
+    _ensure_case_access(case, current_user)
 
     risks = (
         await session.execute(
@@ -150,13 +170,14 @@ async def get_refund_investigation(
 @router.get("/{case_id}/status", response_model=WorkflowStatusResponse)
 async def get_refund_workflow_status(
     case_id: uuid.UUID,
-    _current_user: AnalystUser,
+    current_user: AnalystUser,
     session: DbSession,
 ) -> WorkflowStatusResponse:
     """Retrieve workflow execution status for a refund case."""
     case = await session.scalar(select(RefundCase).where(RefundCase.id == case_id))
     if case is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Refund case not found")
+    _ensure_case_access(case, current_user)
 
     latest_run = await session.scalar(
         select(AgentRun)
@@ -190,6 +211,7 @@ async def retry_refund_investigation(
             case_id=case_id,
             actor_id=str(current_user.id),
             database_url=_get_database_url(request),
+            redis_client=get_redis(request),
         )
     except EntityNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -242,4 +264,42 @@ async def submit_case_review(
         review_status=review.status,
         case_status=case.status,
         workflow_status=run.status,
+    )
+
+
+@router.get("/{case_id}/events")
+async def stream_refund_case_events(
+    request: Request,
+    case_id: uuid.UUID,
+    current_user: AnalystUser,
+    session: DbSession,
+    max_events: int | None = Query(default=None, ge=1, le=1000),
+) -> StreamingResponse:
+    """Stream live investigation updates via Server-Sent Events (SSE).
+
+    NOTE: Redis Pub/Sub is a transient live channel and does not replay past events.
+    On reconnect, clients receive an initial PostgreSQL snapshot and should query
+    GET /api/v1/refunds/{case_id} or /status for authoritative reconciliation.
+    """
+    case = await session.scalar(select(RefundCase).where(RefundCase.id == case_id))
+    if case is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Refund case not found")
+    _ensure_case_access(case, current_user)
+
+    settings = get_settings()
+    redis_client = get_redis(request)
+    return StreamingResponse(
+        stream_case_events(
+            case_id=case_id,
+            session_factory=_get_session_factory(request),
+            redis_client=redis_client,
+            heartbeat_seconds=settings.sse_heartbeat_seconds,
+            max_events=max_events,
+        ),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
     )

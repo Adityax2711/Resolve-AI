@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -22,6 +22,10 @@ from app.core.database import (
     engine,
 )
 from app.core.redis import check_redis_readiness, create_redis_client
+from app.middleware.request_context import RequestContextMiddleware
+from app.observability.langfuse import get_langfuse_tracker
+from app.observability.metrics import render_prometheus_metrics
+from app.observability.tracing import configure_tracing
 from app.schemas.common import HealthResponse, ReadinessResponse
 from app.seeds.seed_data import seed_database
 
@@ -43,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        get_langfuse_tracker().flush()
         await app.state.redis.aclose()
         await engine.dispose()
 
@@ -60,6 +65,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    application.add_middleware(RequestContextMiddleware)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -67,6 +73,15 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    configure_tracing(application, engine=engine, settings=settings)
+
+    @application.get("/metrics", include_in_schema=False)
+    async def prometheus_metrics() -> Response:
+        """Expose Prometheus metrics for scraping."""
+        if not get_settings().metrics_enabled:
+            return Response(status_code=status.HTTP_404_NOT_FOUND)
+        payload, content_type = render_prometheus_metrics()
+        return Response(content=payload, media_type=content_type)
 
     @application.get("/health", response_model=HealthResponse, tags=["system"])
     async def health() -> HealthResponse:

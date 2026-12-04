@@ -3,12 +3,21 @@
 import asyncio
 import json
 import re
+import time
 from abc import ABC, abstractmethod
 from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel, Field, ValidationError
 
 from app.core.exceptions import LLMOutputValidationError, LLMProviderError
+from app.observability.langfuse import get_langfuse_tracker
+from app.observability.metrics import (
+    LLM_ERRORS_TOTAL,
+    LLM_REQUEST_DURATION_SECONDS,
+    LLM_REQUESTS_TOTAL,
+    LLM_TOKENS_TOTAL,
+)
+from app.observability.tracing import trace_span
 
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
@@ -100,10 +109,131 @@ class LLMProvider(ABC):
     """Abstract provider interface for complaint classification and advisory recommendations."""
 
     provider_name: str = "base"
+    model_name: str = "default"
 
     def __init__(self, *, timeout_seconds: float = 30.0, max_retries: int = 2) -> None:
         self.timeout_seconds = timeout_seconds
         self.max_retries = max_retries
+        self._last_usage: dict[str, int] | None = None
+
+    async def _observe_call(
+        self,
+        *,
+        operation: str,
+        input_payload: dict[str, Any],
+        coro_factory: Any,
+    ) -> Any:
+        """Execute an LLM call with Prometheus metrics, OTel span, and redacted Langfuse trace."""
+        tracker = get_langfuse_tracker()
+        model = getattr(self, "_model", self.model_name)
+        start = time.perf_counter()
+        self._last_usage = None
+
+        with (
+            trace_span(
+                f"llm.{operation}",
+                {"llm.provider": self.provider_name, "llm.model": model},
+            ),
+            tracker.observe_generation(
+                name=f"llm_{operation}",
+                provider=self.provider_name,
+                model=model,
+                input_payload=input_payload,
+            ) as lf_gen,
+        ):
+            try:
+                result = await coro_factory()
+            except Exception as exc:
+                duration = time.perf_counter() - start
+                LLM_REQUESTS_TOTAL.labels(
+                    provider=self.provider_name,
+                    operation=operation,
+                    status="error",
+                ).inc()
+                LLM_REQUEST_DURATION_SECONDS.labels(
+                    provider=self.provider_name,
+                    operation=operation,
+                ).observe(duration)
+                LLM_ERRORS_TOTAL.labels(
+                    provider=self.provider_name,
+                    error_type=exc.__class__.__name__,
+                ).inc()
+                tracker.record_generation_result(lf_gen, error=str(exc))
+                raise
+
+            duration = time.perf_counter() - start
+            LLM_REQUESTS_TOTAL.labels(
+                provider=self.provider_name,
+                operation=operation,
+                status="ok",
+            ).inc()
+            LLM_REQUEST_DURATION_SECONDS.labels(
+                provider=self.provider_name,
+                operation=operation,
+            ).observe(duration)
+            if self._last_usage:
+                for token_type, count in self._last_usage.items():
+                    LLM_TOKENS_TOTAL.labels(
+                        provider=self.provider_name,
+                        token_type=token_type,
+                    ).inc(count)
+            output_data = result.model_dump(mode="json") if hasattr(result, "model_dump") else {}
+            tracker.record_generation_result(
+                lf_gen,
+                output=output_data,
+                usage_details=self._last_usage,
+            )
+            return result
+
+    async def run_classify_observed(
+        self,
+        *,
+        reason_text: str,
+        order_ref: str | None = None,
+        requested_amount_cents: int | None = None,
+        currency: str = "USD",
+    ) -> ClassificationOutput:
+        """Run classify_complaint wrapped in Langfuse, OTel, and Prometheus observability."""
+        result: ClassificationOutput = await self._observe_call(
+            operation="classify",
+            input_payload={
+                "reason_text": reason_text,
+                "order_ref": order_ref,
+                "requested_amount_cents": requested_amount_cents,
+                "currency": currency,
+            },
+            coro_factory=lambda: self.classify_complaint(
+                reason_text=reason_text,
+                order_ref=order_ref,
+                requested_amount_cents=requested_amount_cents,
+                currency=currency,
+            ),
+        )
+        return result
+
+    async def run_recommend_observed(
+        self,
+        *,
+        classification: dict[str, Any],
+        evidence: dict[str, Any],
+        policy_results: dict[str, Any],
+        risk_assessment: dict[str, Any],
+    ) -> RecommendationOutput:
+        """Run generate_recommendation wrapped in Langfuse, OTel, and Prometheus observability."""
+        result: RecommendationOutput = await self._observe_call(
+            operation="recommend",
+            input_payload={
+                "classification": classification,
+                "risk_assessment": risk_assessment,
+            },
+            coro_factory=lambda: self.generate_recommendation(
+                classification=classification,
+                evidence=evidence,
+                policy_results=policy_results,
+                risk_assessment=risk_assessment,
+            ),
+        )
+        return result
 
     async def _run_with_retries(
         self,

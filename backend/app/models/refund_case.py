@@ -17,8 +17,8 @@ class RefundCase(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "refund_cases"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('NEW', 'INVESTIGATING', 'PENDING_HUMAN', 'AUTO_RESOLVED', "
-            "'HUMAN_RESOLVED', 'REJECTED', 'FAILED_ESCALATED')",
+            "status IN ('NEW', 'INVESTIGATING', 'PENDING_HUMAN', 'MORE_INFO_REQUIRED', "
+            "'AUTO_RESOLVED', 'HUMAN_RESOLVED', 'REJECTED', 'FAILED_ESCALATED')",
             name="ck_refund_cases_valid_status",
         ),
         CheckConstraint(
@@ -59,6 +59,12 @@ class RefundCase(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     priority: Mapped[str] = mapped_column(String(16), nullable=False, default="medium")
     langgraph_thread_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), unique=True, nullable=True)
+    assigned_to: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     is_simulation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
     extracted_entities: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     ai_recommendation: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

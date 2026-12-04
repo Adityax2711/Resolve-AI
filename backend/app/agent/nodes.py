@@ -17,6 +17,13 @@ from app.llm.base import LLMProvider
 from app.llm.factory import get_llm_provider
 from app.models.refund_case import RefundCase
 from app.models.risk_assessment import RiskAssessment
+from app.observability.metrics import (
+    INVESTIGATION_FAILURES_TOTAL,
+    PENDING_REVIEWS_GAUGE,
+    REFUND_CASES_TOTAL,
+    SIMULATED_REFUNDS_TOTAL,
+)
+from app.observability.tracing import trace_span
 from app.schemas.tools import (
     CreateRefundInput,
     CustomerHistoryInput,
@@ -28,6 +35,7 @@ from app.schemas.tools import (
 )
 from app.services.audit_service import append_audit_log
 from app.services.authorization_service import AuthorizationInput, evaluate_refund_authorization
+from app.services.event_service import publish_case_event
 from app.services.risk_service import compute_days_since_delivery
 from app.tools import (
     create_refund,
@@ -58,6 +66,10 @@ def _get_provider(config: RunnableConfig) -> LLMProvider:
     return get_llm_provider()
 
 
+def _get_redis(config: RunnableConfig) -> Any:
+    return config.get("configurable", {}).get("redis_client")
+
+
 def _append_trace(state: InvestigationState, node_name: str, status: str) -> list[dict[str, Any]]:
     trace = list(state.get("node_trace") or [])
     trace.append(
@@ -78,13 +90,15 @@ async def classify_node(state: InvestigationState, config: RunnableConfig) -> di
     case_uuid = uuid.UUID(state["case_id"])
 
     try:
-        classification = await provider.classify_complaint(
-            reason_text=str(req.get("reason_text", "")),
-            order_ref=req.get("order_ref"),
-            requested_amount_cents=req.get("requested_amount_cents"),
-            currency=str(req.get("currency", "USD")),
-        )
+        with trace_span("workflow.node.classify", {"case_id": state["case_id"]}):
+            classification = await provider.run_classify_observed(
+                reason_text=str(req.get("reason_text", "")),
+                order_ref=req.get("order_ref"),
+                requested_amount_cents=req.get("requested_amount_cents"),
+                currency=str(req.get("currency", "USD")),
+            )
     except LLMProviderError as exc:
+        INVESTIGATION_FAILURES_TOTAL.labels(node="classify").inc()
         logger.warning("Classification failed due to LLMProviderError: %s", exc)
         errors = list(state.get("errors") or [])
         errors.append({"node": "classify", "error": str(exc)})
@@ -119,6 +133,13 @@ async def classify_node(state: InvestigationState, config: RunnableConfig) -> di
             if case.requested_amount_cents is None and classification.extracted_amount_cents:
                 case.requested_amount_cents = classification.extracted_amount_cents
         await session.commit()
+
+    await publish_case_event(
+        case_id=state["case_id"],
+        event_type="classification_completed",
+        data={"classification": classification.category, "status": "completed"},
+        redis_client=_get_redis(config),
+    )
 
     return {
         "classification": cls_dict,
@@ -181,6 +202,12 @@ async def gather_evidence_node(state: InvestigationState, config: RunnableConfig
             "retrieved_at": datetime.now(UTC).isoformat(),
         },
     }
+    await publish_case_event(
+        case_id=state["case_id"],
+        event_type="evidence_gathered",
+        data={"order_found": order_out.found, "status": "completed"},
+        redis_client=_get_redis(config),
+    )
     return {
         "order_id": str(order_out.order.id) if order_out.order else state.get("order_id"),
         "customer_id": (
@@ -275,6 +302,16 @@ async def assess_risk_node(state: InvestigationState, config: RunnableConfig) ->
         await session.commit()
         assessment_dict["record_id"] = str(record.id)
 
+    await publish_case_event(
+        case_id=state["case_id"],
+        event_type="risk_assessed",
+        data={
+            "risk_level": fraud_out.assessment.risk_tier,
+            "risk_score": fraud_out.assessment.risk_score,
+        },
+        redis_client=_get_redis(config),
+    )
+
     return {
         "risk_assessment": assessment_dict,
         "node_trace": _append_trace(state, "assess_risk", "ok"),
@@ -288,13 +325,15 @@ async def recommend_node(state: InvestigationState, config: RunnableConfig) -> d
     case_uuid = uuid.UUID(state["case_id"])
 
     try:
-        rec = await provider.generate_recommendation(
-            classification=state.get("classification") or {},
-            evidence=state.get("gathered_evidence") or {},
-            policy_results=state.get("policy_results") or {},
-            risk_assessment=state.get("risk_assessment") or {},
-        )
+        with trace_span("workflow.node.recommend", {"case_id": state["case_id"]}):
+            rec = await provider.run_recommend_observed(
+                classification=state.get("classification") or {},
+                evidence=state.get("gathered_evidence") or {},
+                policy_results=state.get("policy_results") or {},
+                risk_assessment=state.get("risk_assessment") or {},
+            )
     except LLMProviderError as exc:
+        INVESTIGATION_FAILURES_TOTAL.labels(node="recommend").inc()
         logger.warning("Recommendation failed due to LLMProviderError: %s", exc)
         errors = list(state.get("errors") or [])
         errors.append({"node": "recommend", "error": str(exc)})
@@ -414,24 +453,42 @@ async def execute_refund_node(state: InvestigationState, config: RunnableConfig)
     idempotency_key = f"refund-{state['case_id']}-{auth_source}"
 
     async with session_factory() as session:
-        tx_out = await create_refund(
-            session,
-            CreateRefundInput(
-                case_id=case_uuid,
-                order_id=uuid.UUID(str(order["id"])),
-                amount_cents=amount_cents,
-                currency=currency,
-                idempotency_key=idempotency_key,
-                authorization_source=auth_source,  # type: ignore[arg-type]
-                authorization_ref=auth_ref,
-            ),
-        )
+        with trace_span("workflow.node.execute_refund", {"case_id": state["case_id"]}):
+            tx_out = await create_refund(
+                session,
+                CreateRefundInput(
+                    case_id=case_uuid,
+                    order_id=uuid.UUID(str(order["id"])),
+                    amount_cents=amount_cents,
+                    currency=currency,
+                    idempotency_key=idempotency_key,
+                    authorization_source=auth_source,  # type: ignore[arg-type]
+                    authorization_ref=auth_ref,
+                ),
+            )
         case = await session.scalar(select(RefundCase).where(RefundCase.id == case_uuid))
         if case is not None:
             case.status = (
                 "HUMAN_RESOLVED" if auth_source == "human_review" else "AUTO_RESOLVED"
             )
         await session.commit()
+
+    if not tx_out.idempotent_replay:
+        SIMULATED_REFUNDS_TOTAL.labels(
+            currency=currency,
+            authorization_source=auth_source,
+        ).inc()
+
+    await publish_case_event(
+        case_id=state["case_id"],
+        event_type="refund_executed",
+        data={
+            "status": "completed",
+            "amount_cents": amount_cents,
+            "currency": currency,
+        },
+        redis_client=_get_redis(config),
+    )
 
     return {
         "refund_result": tx_out.model_dump(mode="json"),
@@ -461,6 +518,16 @@ async def queue_for_human_node(state: InvestigationState, config: RunnableConfig
         if case is not None and case.status != "PENDING_HUMAN":
             case.status = "PENDING_HUMAN"
         await session.commit()
+
+    if not escalation.duplicate_prevented:
+        PENDING_REVIEWS_GAUGE.inc()
+
+    await publish_case_event(
+        case_id=state["case_id"],
+        event_type="human_review_required",
+        data={"status": "pending_review", "review_id": str(escalation.review_id)},
+        redis_client=_get_redis(config),
+    )
 
     resume_payload: dict[str, Any] = interrupt(
         {
@@ -547,6 +614,15 @@ async def notify_customer_node(state: InvestigationState, config: RunnableConfig
             ),
         )
         await session.commit()
+
+    await publish_case_event(
+        case_id=state["case_id"],
+        event_type="investigation_completed",
+        data={"status": "completed", "outcome": outcome},
+        redis_client=_get_redis(config),
+    )
+    category = str((state.get("classification") or {}).get("category") or "other")
+    REFUND_CASES_TOTAL.labels(category=category, outcome=outcome).inc()
 
     return {
         "notification_status": msg_out.model_dump(mode="json"),

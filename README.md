@@ -2,7 +2,7 @@
 
 **ResolveAI** is an autonomous customer refund resolution platform with deterministic Python authorization controls and human-in-the-loop (HITL) oversight.
 
-> **Project Status**: **Phase 1 (Foundation & Infrastructure)** and **Phase 2 (AI Agent & Refund Investigation Engine)** implemented. Phases 3–5 (durable `workflow_jobs` runner, Next.js 6-page console, and observability) are planned next.
+> **Project Status**: **Phase 1 (Foundation & Infrastructure)**, **Phase 2 (AI Agent & Refund Investigation Engine)**, and **Phase 3 (API Integration, HITL & Observability)** implemented. Phases 4–5 (Next.js 6-page console and Playwright E2E) are planned next.
 
 ---
 
@@ -195,6 +195,54 @@ curl -X POST http://localhost:8000/api/v1/refunds/investigate \
     "currency": "USD"
   }'
 ```
-- **Phase 3 — Durable Workflow Runner & Core APIs**: PostgreSQL `workflow_jobs` worker, public refund submission, Case Inbox & SSE stream, Human Review Center API, live analytics, and Simulation Lab API.
+- **Phase 3 — API Integration, HITL & Observability** *(Implemented)*: Short-lived JWT + rotating/revocable refresh tokens, permission-based RBAC, full `/api/v1/reviews` HITL lifecycle with concurrency 
+protection & deterministic revalidation, SSE `/events` live stream, database-backed `/analytics` & redacted `/audit-logs`, Langfuse AI tracing (with PII/secret redaction), OpenTelemetry, Prometheus `/metrics`, and Grafana dashboards.
+
+---
+
+## Phase 3: Security, Human-in-the-Loop, SSE & Observability
+
+### Authentication & RBAC Permission Matrix
+
+- Public registration (`POST /api/v1/auth/register`) **always** creates an `analyst` account and rejects client-supplied roles.
+- Access tokens expire in `15` minutes (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15`). Refresh tokens (`POST /api/v1/auth/refresh`) rotate on every use and revoke the entire token family if reuse is detected. `POST /api/v1/auth/logout` revokes active sessions.
+
+| Role | Permitted Capabilities |
+|---|---|
+| `analyst` | Read/investigate/retry permitted cases, subscribe to case SSE, read policies & non-workload analytics |
+| `reviewer` | All `analyst` permissions + view review queue, assign/claim, request info, escalate, decide reviews up to `REVIEWER_REFUND_CAP_CENTS` |
+| `senior_reviewer` | All `reviewer` permissions + decide escalated/critical-risk/high-value reviews + read redacted `/audit-logs` |
+| `admin` | Full permissions including user/role management (`GET/PATCH /api/v1/admin/users`) |
+
+### SSE Reconnect Behaviour (`/api/v1/refunds/{case_id}/events`)
+
+- Redis Pub/Sub is a **transient live channel** and **does not support event replay**.
+- On connect, the server immediately emits a PostgreSQL `snapshot` event followed by live workflow events and periodic `heartbeat` frames (`SSE_HEARTBEAT_SECONDS=15`).
+- On disconnect/reconnect, clients **must** reconcile authoritative state via `GET /api/v1/refunds/{case_id}` or `GET /api/v1/refunds/{case_id}/status`.
+
+### Observability & Monitoring Stack (Optional)
+
+| Variable | Default | Description |
+|---|---|---|
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Short-lived access token lifetime |
+| `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh token lifetime |
+| `SSE_HEARTBEAT_SECONDS` | `15` | SSE keepalive heartbeat interval |
+| `LANGFUSE_ENABLED` | `false` | Enable Langfuse tracing (safe no-op when `false`) |
+| `LANGFUSE_PUBLIC_KEY` / `SECRET_KEY` | `""` | Langfuse project credentials |
+| `OTEL_ENABLED` | `false` | Enable OpenTelemetry FastAPI/SQLAlchemy/HTTPX tracing |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `""` | Optional OTLP HTTP trace collector URL |
+| `METRICS_ENABLED` | `true` | Expose Prometheus metrics at `GET /metrics` |
+| `GRAFANA_ADMIN_USER` / `PASSWORD` | `admin` / `resolveai_grafana_dev` | Grafana login credentials |
+
+Start core stack only:
+```bash
+docker-compose up --build -d
+```
+
+Start core stack + Prometheus (`:9090`) + Grafana (`:3001`):
+```bash
+docker-compose --profile observability up --build -d
+```
+Open Grafana at `http://localhost:3001` (sign in with `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`) to view the provisioned **ResolveAI — Operational & AI Observability** dashboard.
 - **Phase 4 — Enterprise SaaS Frontend**: Next.js + Tailwind + TanStack Query customer portal (`/submit`) and 6-page operator console.
 - **Phase 5 — Observability, E2E & CI/CD**: OpenTelemetry, Prometheus, Grafana, optional Langfuse, Playwright E2E suite, and GitHub Actions.

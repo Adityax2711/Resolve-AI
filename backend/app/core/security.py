@@ -1,5 +1,8 @@
-"""Password hashing, JWT helpers, and RBAC role hierarchy."""
+"""Password hashing, JWT access tokens, refresh token hashing, and RBAC helpers."""
 
+import hashlib
+import secrets
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -32,22 +35,37 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
         return False
 
 
+def generate_refresh_token() -> str:
+    """Generate a cryptographically secure opaque refresh token."""
+    return secrets.token_urlsafe(48)
+
+
+def hash_refresh_token(raw_token: str) -> str:
+    """Hash a raw refresh token using SHA-256 before database storage."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
 def create_access_token(
     subject: str,
     role: str,
     email: str,
     expires_minutes: int | None = None,
 ) -> str:
-    """Create a signed JWT access token for an authenticated operator."""
+    """Create a signed short-lived JWT access token for an authenticated operator."""
     settings = get_settings()
-    expire_delta = timedelta(
-        minutes=expires_minutes or settings.jwt_access_token_expire_minutes
+    minutes = (
+        expires_minutes
+        if expires_minutes is not None
+        else settings.jwt_access_token_expire_minutes
     )
+    expire_delta = timedelta(minutes=minutes)
     now = datetime.now(UTC)
     payload: dict[str, Any] = {
         "sub": subject,
         "role": role,
         "email": email,
+        "type": "access",
+        "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + expire_delta,
     }
@@ -55,13 +73,15 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
-    """Decode and validate a JWT access token."""
+    """Decode and validate a JWT access token signature, expiration, and token type."""
     settings = get_settings()
     decoded: dict[str, Any] = jwt.decode(
         token,
         settings.jwt_secret_key,
         algorithms=[settings.jwt_algorithm],
     )
+    if decoded.get("type") not in (None, "access"):
+        raise jwt.InvalidTokenError("Invalid token type")
     return decoded
 
 

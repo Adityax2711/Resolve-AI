@@ -1,33 +1,38 @@
 """Orchestration service for running, retrying, and resuming refund investigations."""
 
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
-from langgraph.types import Command
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.agent.checkpointer import open_postgres_checkpointer
 from app.agent.graph import build_investigation_graph
 from app.agent.state import InvestigationState
-from app.core.config import get_settings
-from app.core.exceptions import (
-    AuthorizationError,
-    EntityNotFoundError,
-    RefundAuthorizationError,
-    WorkflowTransitionError,
-)
+from app.core.exceptions import EntityNotFoundError, WorkflowTransitionError
 from app.llm.base import LLMProvider
 from app.llm.factory import get_llm_provider
 from app.models.agent_run import AgentRun
 from app.models.human_review import HumanReview
-from app.models.order import Order
 from app.models.refund_case import RefundCase
 from app.models.user import User
+from app.observability.langfuse import get_langfuse_tracker
+from app.observability.metrics import (
+    INVESTIGATION_DURATION_SECONDS,
+    INVESTIGATION_RUNS_TOTAL,
+)
+from app.observability.tracing import trace_span
 from app.schemas.refund import HumanReviewDecisionRequest, InvestigateRefundRequest
 from app.services.audit_service import append_audit_log
+from app.services.event_service import publish_case_event
+from app.services.review_service import (
+    ACTIVE_REVIEW_STATUSES,
+    approve_review,
+    reject_review,
+)
 
 
 def _generate_case_number() -> str:
@@ -68,6 +73,7 @@ async def start_investigation(
     actor_id: str,
     database_url: str | None = None,
     llm_provider: LLMProvider | None = None,
+    redis_client: Any = None,
 ) -> tuple[RefundCase, AgentRun, bool]:
     """Create a RefundCase (idempotently) and execute the 9-node LangGraph workflow."""
     async with session_factory() as session:
@@ -145,27 +151,54 @@ async def start_investigation(
         "node_trace": [],
     }
 
+    await publish_case_event(
+        case_id=case.id,
+        event_type="investigation_started",
+        data={"status": "started", "case_number": case.case_number},
+        redis_client=redis_client,
+    )
+
     provider = llm_provider or get_llm_provider()
     config: RunnableConfig = {
         "configurable": {
             "thread_id": case.langgraph_thread_id,
             "session_factory": session_factory,
             "llm_provider": provider,
+            "redis_client": redis_client,
         }
     }
 
-    async with open_postgres_checkpointer(database_url) as checkpointer:
-        graph = build_investigation_graph(checkpointer=checkpointer)
-        result_state = await graph.ainvoke(initial_state, config=config)
+    tracker = get_langfuse_tracker()
+    inv_start = time.perf_counter()
+    with (
+        trace_span(
+            "workflow.investigation",
+            {"case_id": str(case.id), "thread_id": case.langgraph_thread_id},
+        ),
+        tracker.observe_investigation(
+            case_id=str(case.id),
+            run_id=str(run.id),
+            thread_id=case.langgraph_thread_id,
+        ),
+    ):
+        async with open_postgres_checkpointer(database_url) as checkpointer:
+            graph = build_investigation_graph(checkpointer=checkpointer)
+            result_state = await graph.ainvoke(initial_state, config=config)
 
     async with session_factory() as session:
         db_case = await session.scalar(select(RefundCase).where(RefundCase.id == case.id))
         db_run = await session.scalar(select(AgentRun).where(AgentRun.id == run.id))
         assert db_case is not None and db_run is not None
-        await _sync_agent_run_after_invoke(session, run=db_run, result_state=result_state)
+        wf_status = await _sync_agent_run_after_invoke(
+            session, run=db_run, result_state=result_state
+        )
         await session.commit()
         await session.refresh(db_case)
         await session.refresh(db_run)
+        INVESTIGATION_RUNS_TOTAL.labels(status=wf_status).inc()
+        INVESTIGATION_DURATION_SECONDS.labels(status=wf_status).observe(
+            time.perf_counter() - inv_start
+        )
         return db_case, db_run, False
 
 
@@ -176,6 +209,7 @@ async def retry_investigation(
     actor_id: str,
     database_url: str | None = None,
     llm_provider: LLMProvider | None = None,
+    redis_client: Any = None,
 ) -> tuple[RefundCase, AgentRun]:
     """Safely retry a failed investigation workflow."""
     async with session_factory() as session:
@@ -238,12 +272,20 @@ async def retry_investigation(
         "node_trace": [],
     }
 
+    await publish_case_event(
+        case_id=case.id,
+        event_type="investigation_started",
+        data={"status": "started", "case_number": case.case_number},
+        redis_client=redis_client,
+    )
+
     provider = llm_provider or get_llm_provider()
     config: RunnableConfig = {
         "configurable": {
             "thread_id": case.langgraph_thread_id,
             "session_factory": session_factory,
             "llm_provider": provider,
+            "redis_client": redis_client,
         }
     }
 
@@ -271,112 +313,47 @@ async def submit_human_review_decision(
     database_url: str | None = None,
     llm_provider: LLMProvider | None = None,
 ) -> tuple[RefundCase, HumanReview, AgentRun]:
-    """Record authenticated reviewer decision and resume the interrupted LangGraph checkpoint."""
-    settings = get_settings()
+    """Delegate case-level review decision to review_service without duplicating logic."""
     async with session_factory() as session:
-        case = await session.scalar(
-            select(RefundCase).where(RefundCase.id == case_id).with_for_update()
-        )
+        case = await session.scalar(select(RefundCase).where(RefundCase.id == case_id))
         if case is None:
             raise EntityNotFoundError(f"RefundCase {case_id} not found.")
-        if case.status != "PENDING_HUMAN":
-            raise WorkflowTransitionError(
-                f"Case {case_id} is not awaiting human review (status={case.status})."
-            )
-
         review = await session.scalar(
             select(HumanReview)
-            .where(HumanReview.case_id == case.id, HumanReview.status == "pending")
-            .with_for_update()
+            .where(HumanReview.case_id == case.id, HumanReview.status.in_(ACTIVE_REVIEW_STATUSES))
+            .order_by(HumanReview.created_at.desc())
+            .limit(1)
         )
         if review is None:
-            raise EntityNotFoundError(f"Pending HumanReview not found for case {case_id}.")
+            raise EntityNotFoundError(f"Active HumanReview not found for case {case_id}.")
+        review_id = review.id
 
-        approved_amount = 0
-        currency = case.currency
-        auth_token: str | None = None
-
-        if decision_req.decision in ("approved", "approved_modified"):
-            if case.order_id is None:
-                raise RefundAuthorizationError("Cannot approve refund without a linked order.")
-            order = await session.scalar(select(Order).where(Order.id == case.order_id))
-            if order is None:
-                raise RefundAuthorizationError("Linked order not found.")
-            currency = order.currency
-            remaining = order.total_amount_cents - order.refunded_amount_cents
-            approved_amount = (
-                decision_req.approved_amount_cents
-                if decision_req.approved_amount_cents is not None
-                else (case.requested_amount_cents or remaining)
-            )
-            if approved_amount <= 0 or approved_amount > remaining:
-                raise RefundAuthorizationError(
-                    f"Approved amount {approved_amount} exceeds remaining balance {remaining}."
-                )
-            if (
-                reviewer.role == "reviewer"
-                and approved_amount > settings.reviewer_refund_cap_cents
-            ):
-                raise AuthorizationError(
-                    f"Reviewer cap ({settings.reviewer_refund_cap_cents}) exceeded; "
-                    "senior_reviewer or admin required."
-                )
-            auth_token = f"hr-{uuid.uuid4()}"
-
-        review.status = decision_req.decision
-        review.decided_by = reviewer.id
-        review.final_approved_amount_cents = (
-            approved_amount if decision_req.decision != "rejected" else 0
+    reason = decision_req.operator_notes.strip() or f"Reviewer decision: {decision_req.decision}"
+    if decision_req.decision in ("approved", "approved_modified"):
+        await approve_review(
+            session_factory,
+            review_id=review_id,
+            reviewer=reviewer,
+            approved_amount_cents=decision_req.approved_amount_cents,
+            reason=reason,
+            operator_notes=decision_req.operator_notes,
+            database_url=database_url,
+            llm_provider=llm_provider,
         )
-        review.operator_notes = decision_req.operator_notes
-        review.authorization_token = auth_token
-        review.decided_at = datetime.now(UTC)
-
-        await append_audit_log(
-            session,
-            actor_type="human",
-            actor_id=str(reviewer.id),
-            action=f"human_review_{decision_req.decision}",
-            resource_type="human_review",
-            resource_id=str(review.id),
-            case_id=case.id,
-            details={
-                "approved_amount_cents": review.final_approved_amount_cents,
-                "currency": currency,
-                "reviewer_role": reviewer.role,
-            },
-        )
-        await session.commit()
-        await session.refresh(review)
-
-    resume_payload: dict[str, Any] = {
-        "review_id": str(review.id),
-        "decision": decision_req.decision,
-        "approved_amount_cents": review.final_approved_amount_cents,
-        "currency": currency,
-        "authorization_token": review.authorization_token,
-        "notes": decision_req.operator_notes,
-    }
-
-    provider = llm_provider or get_llm_provider()
-    config: RunnableConfig = {
-        "configurable": {
-            "thread_id": case.langgraph_thread_id,
-            "session_factory": session_factory,
-            "llm_provider": provider,
-        }
-    }
-
-    async with open_postgres_checkpointer(database_url) as checkpointer:
-        graph = build_investigation_graph(checkpointer=checkpointer)
-        result_state = await graph.ainvoke(
-            Command(resume=resume_payload),
-            config=config,
+    else:
+        await reject_review(
+            session_factory,
+            review_id=review_id,
+            reviewer=reviewer,
+            reason=reason,
+            operator_notes=decision_req.operator_notes,
+            database_url=database_url,
+            llm_provider=llm_provider,
         )
 
     async with session_factory() as session:
         db_case = await session.scalar(select(RefundCase).where(RefundCase.id == case_id))
-        db_review = await session.scalar(select(HumanReview).where(HumanReview.id == review.id))
+        db_review = await session.scalar(select(HumanReview).where(HumanReview.id == review_id))
         db_run = await session.scalar(
             select(AgentRun)
             .where(AgentRun.case_id == case_id)
@@ -384,9 +361,4 @@ async def submit_human_review_decision(
             .limit(1)
         )
         assert db_case is not None and db_review is not None and db_run is not None
-        await _sync_agent_run_after_invoke(session, run=db_run, result_state=result_state)
-        await session.commit()
-        await session.refresh(db_case)
-        await session.refresh(db_review)
-        await session.refresh(db_run)
         return db_case, db_review, db_run
