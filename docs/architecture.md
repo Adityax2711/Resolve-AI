@@ -7,7 +7,7 @@
 ```mermaid
 flowchart LR
     Browser["Operator Browser"]
-    NextBFF["Next.js 16 BFF & UI\n(HttpOnly JWT Cookies)"]
+    NextBFF["Next.js 16 BFF & UI\n(Direct Console + Role Switcher)"]
     FastAPI["FastAPI Backend API\n(RequestID + SecurityHeaders + RateLimit)"]
     LangGraph["LangGraph 9-Node Engine\n(AsyncPostgresSaver Checkpointer)"]
     LLM["LLM Provider Adapter\n(Mock / OpenAI / Anthropic / Gemini)"]
@@ -15,8 +15,8 @@ flowchart LR
     Redis["Redis 7\n(Rate Limits + SSE Pub/Sub)"]
     Obs["Observability Stack\n(Prometheus + Grafana + OTel + Langfuse)"]
 
-    Browser -- "HTTPS / HttpOnly Cookies" --> NextBFF
-    NextBFF -- "Bearer JWT + SSE Proxy" --> FastAPI
+    Browser -- "HTTPS / Operator Role Cookie" --> NextBFF
+    NextBFF -- "X-Operator-Role + SSE Proxy" --> FastAPI
     FastAPI -- "SQLAlchemy Async + Row Locks" --> Postgres
     FastAPI -- "Fixed-Window Eval + Pub/Sub" --> Redis
     FastAPI -- "Start / Resume" --> LangGraph

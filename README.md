@@ -211,8 +211,8 @@ curl -X POST http://localhost:8000/api/v1/refunds/investigate \
 
 ### Authentication & RBAC Permission Matrix
 
-- Public registration (`POST /api/v1/auth/register`) **always** creates an `analyst` account and rejects client-supplied roles.
-- Access tokens expire in `15` minutes (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15`). Refresh tokens (`POST /api/v1/auth/refresh`) rotate on every use and revoke the entire token family if reuse is detected. `POST /api/v1/auth/logout` revokes active sessions.
+- By default (`AUTH_REQUIRED=false`), the console opens directly with no login wall and uses the header **Operator Role Switcher** (`X-Operator-Role`, defaulting to `admin`). Set `AUTH_REQUIRED=true` in the backend environment to enforce mandatory Bearer JWT authentication.
+- When JWT authentication is used, public registration (`POST /api/v1/auth/register`) creates an `analyst` account and rejects client-supplied roles; access tokens expire in `15` minutes (`JWT_ACCESS_TOKEN_EXPIRE_MINUTES=15`) with rotating refresh tokens.
 
 | Role | Permitted Capabilities |
 |---|---|
@@ -256,10 +256,9 @@ Open Grafana at `http://localhost:3001` (sign in with `GRAFANA_ADMIN_USER` / `GR
 
 ## Phase 4: Enterprise Operations Console (`frontend/`)
 
-- **Secure `HttpOnly` Cookie BFF**: All browser requests call Next.js Route Handlers (`/api/auth/*`, `/api/backend/[...path]`, `/api/sse/refunds/[caseId]`). Access and refresh tokens remain in `HttpOnly` cookies and are never stored in `localStorage` or `sessionStorage`.
+- **Login-Free Console + Role Switcher BFF**: Opens `/` directly without login or sign-in prompts. All browser requests call Next.js Route Handlers (`/api/auth/me`, `/api/auth/role`, `/api/backend/[...path]`, `/api/sse/refunds/[caseId]`) forwarding the selected `resolveai_role` (`X-Operator-Role`) cleanly without storing secrets or tokens in `localStorage` or `sessionStorage`.
 - **Pages**:
-  - `/login` & `/register` (self-registration always creates an `analyst` account)
-  - `/` (Operations Overview — live `/analytics/*` KPIs & per-currency totals)
+  - `/` (Operations Overview — live `/analytics/*` KPIs & per-currency totals; `/login` & `/register` redirect here)
   - `/cases` (Paginated Case Directory via `GET /api/v1/refunds`)
   - `/investigations/new` & `/investigations/[caseId]` (9-node LangGraph timeline, live SSE `/events`, AI advisory vs. Deterministic Decision Gate comparison)
   - `/reviews` & `/reviews/[reviewId]` (Human Review Center with assign, approve + deterministic revalidation, reject, request-information, escalate, and optimistic `version` checks)
