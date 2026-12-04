@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     sse_heartbeat_seconds: float = Field(default=15.0, ge=0.2, le=120.0)
 
     # Security & JWT
+    auth_required: bool = False
     jwt_secret_key: str = Field(
         default=DEV_DEFAULT_JWT_SECRET,
         min_length=32,

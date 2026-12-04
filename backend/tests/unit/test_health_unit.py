@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.core.database import get_db_session
@@ -72,8 +73,37 @@ async def test_ready_endpoint_unit_ready_and_degraded(monkeypatch) -> None:  # t
     app.dependency_overrides.clear()
 
 
-async def test_protected_routes_require_bearer_token_unit() -> None:
-    """Verify protected Phase 1 endpoints reject unauthenticated requests with 401."""
+async def test_protected_routes_require_bearer_token_when_auth_enabled_unit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify protected endpoints reject missing tokens when AUTH_REQUIRED=true."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("AUTH_REQUIRED", "true")
+    get_settings.cache_clear()
+    try:
+        app = create_app()
+
+        async def _override_db() -> AsyncIterator[_DummySession]:
+            yield _DummySession()
+
+        app.dependency_overrides[get_db_session] = _override_db
+        app.state.redis = _DummyRedis()
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
+            resp_policies = await ac.get("/api/v1/policies")
+            resp_me = await ac.get("/api/v1/auth/me")
+        app.dependency_overrides.clear()
+
+        assert resp_policies.status_code == 401
+        assert resp_me.status_code == 401
+    finally:
+        monkeypatch.delenv("AUTH_REQUIRED", raising=False)
+        get_settings.cache_clear()
+
+
+async def test_open_access_rejects_invalid_operator_role_header_unit() -> None:
+    """Verify invalid X-Operator-Role header is rejected in open-access mode."""
     app = create_app()
 
     async def _override_db() -> AsyncIterator[_DummySession]:
@@ -83,9 +113,7 @@ async def test_protected_routes_require_bearer_token_unit() -> None:
     app.state.redis = _DummyRedis()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
-        resp_policies = await ac.get("/api/v1/policies")
-        resp_me = await ac.get("/api/v1/auth/me")
+        resp = await ac.get("/api/v1/auth/me", headers={"X-Operator-Role": "invalid_role"})
     app.dependency_overrides.clear()
 
-    assert resp_policies.status_code == 401
-    assert resp_me.status_code == 401
+    assert resp.status_code == 403

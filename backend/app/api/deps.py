@@ -11,12 +11,14 @@ from redis.asyncio import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import get_db_session
 from app.core.permissions import Permission, has_permission
 from app.core.security import decode_access_token, role_has_permission
 from app.models.user import User
 
 bearer_scheme = HTTPBearer(auto_error=False)
+VALID_OPERATOR_ROLES = frozenset({"analyst", "reviewer", "senior_reviewer", "admin"})
 
 
 def get_redis(request: Request) -> Redis:
@@ -25,15 +27,42 @@ def get_redis(request: Request) -> Redis:
 
 
 async def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> User:
-    """Validate Bearer JWT access token and load user."""
+    """Validate Bearer JWT when present, or resolve active operator role when login is disabled."""
     if credentials is None or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required",
+        if get_settings().auth_required:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication required",
+            )
+        requested_role = (request.headers.get("X-Operator-Role") or "admin").strip().lower()
+        if requested_role not in VALID_OPERATOR_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Invalid operator role",
+            )
+        user = await session.scalar(
+            select(User)
+            .where(User.role == requested_role, User.is_active.is_(True))
+            .order_by(User.created_at.asc())
+            .limit(1)
         )
+        if user is None:
+            user = await session.scalar(
+                select(User)
+                .where(User.is_active.is_(True))
+                .order_by(User.created_at.asc())
+                .limit(1)
+            )
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="No active operator account available",
+            )
+        return user
 
     try:
         payload = decode_access_token(credentials.credentials)

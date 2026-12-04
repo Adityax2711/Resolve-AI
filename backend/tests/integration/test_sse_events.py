@@ -70,8 +70,12 @@ async def test_sse_endpoint_auth_and_snapshot_streaming(
     assert inv.status_code == 201
     case_id = inv.json()["case_id"]
 
-    # Unauthenticated client rejected
-    unauth = await client.get(f"/api/v1/refunds/{case_id}/events", params={"max_events": 1})
+    # Invalid bearer token rejected
+    unauth = await client.get(
+        f"/api/v1/refunds/{case_id}/events",
+        params={"max_events": 1},
+        headers={"Authorization": "Bearer invalid-token"},
+    )
     assert unauth.status_code == 401
 
     # Authorized client receives initial snapshot frame

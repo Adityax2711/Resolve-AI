@@ -1,22 +1,28 @@
 import { expect, test } from "@playwright/test";
 
-const DEV_PASSWORD = process.env.E2E_DEV_PASSWORD || "ResolveAI-Dev-2026!";
-
 test.describe("ResolveAI Enterprise E2E Suite", () => {
-  test("unauthenticated visitor redirects to /login and reviewer session persists via HttpOnly cookies", async ({
+  test("opens directly without login, redirects /login and /register to /, and enforces RBAC via role switcher", async ({
     page,
   }) => {
     await page.goto("/");
-    await expect(page).toHaveURL(/\/login/);
-
-    await page.getByLabel(/Work Email/i).fill("reviewer@resolveai.dev");
-    await page.getByLabel(/Password/i).fill(DEV_PASSWORD);
-    await page.getByRole("button", { name: /Sign In/i }).click();
-
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { name: /Operations Overview/i })).toBeVisible();
 
-    // Verify JWTs are never placed in browser web storage
+    const nav = page.getByRole("navigation", { name: "Primary navigation" });
+    await expect(nav.getByText("Human Review Center")).toBeVisible();
+    await expect(nav.getByText("Audit Trail")).toBeVisible();
+    await expect(nav.getByText("User Administration")).toBeVisible();
+
+    // Switch role to Reviewer and confirm sidebar + route RBAC restriction updates immediately
+    const roleSelect = page.getByLabel(/Switch operator role/i);
+    await roleSelect.selectOption("reviewer");
+    await expect(nav.getByText("Human Review Center")).toBeVisible();
+    await expect(nav.getByText("Audit Trail")).toHaveCount(0);
+    await expect(nav.getByText("User Administration")).toHaveCount(0);
+
+    // Reload and confirm selected role cookie persists without any web storage tokens
+    await page.reload();
+    await expect(page.getByLabel(/Switch operator role/i)).toHaveValue("reviewer");
     const storageCounts = await page.evaluate(() => ({
       local: window.localStorage.length,
       session: window.sessionStorage.length,
@@ -24,29 +30,22 @@ test.describe("ResolveAI Enterprise E2E Suite", () => {
     expect(storageCounts.local).toBe(0);
     expect(storageCounts.session).toBe(0);
 
-    // Reload and confirm HttpOnly cookie session persists
-    await page.reload();
-    await expect(page.getByRole("heading", { name: /Operations Overview/i })).toBeVisible();
-
-    // Role-based navigation check for reviewer
-    const nav = page.getByRole("navigation", { name: "Primary navigation" });
-    await expect(nav.getByText("Human Review Center")).toBeVisible();
-    await expect(nav.getByText("Audit Trail")).toHaveCount(0);
-    await expect(nav.getByText("User Administration")).toHaveCount(0);
-
-    // Direct navigation to admin route shows RBAC restriction banner
+    // Direct navigation to admin route shows RBAC restriction banner for reviewer
     await page.goto("/admin/users");
     await expect(page.getByText("Access Restricted")).toBeVisible();
+
+    // Legacy /login and /register URLs redirect cleanly to /
+    await page.goto("/login");
+    await expect(page).toHaveURL(/\/$/);
+    await page.goto("/register");
+    await expect(page).toHaveURL(/\/$/);
   });
 
-  test("operator submits new investigation, views SSE/workspace, searches policies, and reviews case", async ({
+  test("operator submits new investigation, views SSE/workspace, searches policies, and reviews case without login", async ({
     page,
   }) => {
-    await page.goto("/login");
-    await page.getByLabel(/Work Email/i).fill("reviewer@resolveai.dev");
-    await page.getByLabel(/Password/i).fill(DEV_PASSWORD);
-    await page.getByRole("button", { name: /Sign In/i }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: /Operations Overview/i })).toBeVisible();
 
     // 1. Submit new investigation (flagged customer -> safe PENDING_HUMAN escalation)
     await page.goto("/investigations/new");
@@ -84,18 +83,12 @@ test.describe("ResolveAI Enterprise E2E Suite", () => {
     await expect(
       page.getByRole("heading", { name: /Human Review Inspection|Review —/i })
     ).toBeVisible();
-
-    // 5. Sign out clears session cleanly
-    await page.getByRole("button", { name: /Sign out/i }).click();
-    await expect(page).toHaveURL(/\/login/);
   });
 
-  test("admin accesses Audit Trail and User Administration", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByLabel(/Work Email/i).fill("admin@resolveai.dev");
-    await page.getByLabel(/Password/i).fill(DEV_PASSWORD);
-    await page.getByRole("button", { name: /Sign In/i }).click();
-    await expect(page).toHaveURL(/\/$/);
+  test("admin accesses Audit Trail and User Administration directly", async ({ page }) => {
+    await page.goto("/");
+    const roleSelect = page.getByLabel(/Switch operator role/i);
+    await roleSelect.selectOption("admin");
 
     const nav = page.getByRole("navigation", { name: "Primary navigation" });
     await expect(nav.getByText("Audit Trail")).toBeVisible();

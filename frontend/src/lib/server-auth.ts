@@ -2,10 +2,36 @@
 
 import crypto from "node:crypto";
 import type { NextResponse } from "next/server";
-import type { UserProfile } from "@/lib/types";
+import type { UserProfile, UserRole } from "@/lib/types";
 
 export const ACCESS_COOKIE_NAME = "resolveai_access";
 export const REFRESH_COOKIE_NAME = "resolveai_refresh";
+export const ROLE_COOKIE_NAME = "resolveai_role";
+export const DEFAULT_OPERATOR_ROLE: UserRole = "admin";
+export const ALLOWED_OPERATOR_ROLES: readonly UserRole[] = [
+  "analyst",
+  "reviewer",
+  "senior_reviewer",
+  "admin",
+];
+
+export function resolveOperatorRole(raw?: string | null): UserRole {
+  const normalized = raw?.trim().toLowerCase();
+  if (normalized && (ALLOWED_OPERATOR_ROLES as readonly string[]).includes(normalized)) {
+    return normalized as UserRole;
+  }
+  return DEFAULT_OPERATOR_ROLE;
+}
+
+export function setRoleCookie(response: NextResponse, role: UserRole): void {
+  response.cookies.set(ROLE_COOKIE_NAME, role, {
+    httpOnly: false,
+    sameSite: "lax",
+    secure: shouldUseSecureCookies(),
+    path: "/",
+    maxAge: 30 * 24 * 60 * 60,
+  });
+}
 
 export function getBackendBaseUrl(): string {
   return (

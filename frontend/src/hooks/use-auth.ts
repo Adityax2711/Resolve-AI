@@ -1,48 +1,40 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { ApiError, apiFetch } from "@/lib/api-client";
-import type { AuthSessionState, UserProfile } from "@/lib/types";
+import { apiFetch } from "@/lib/api-client";
+import type { AuthSessionState, UserRole } from "@/lib/types";
 
 export function useAuth() {
   const queryClient = useQueryClient();
-  const router = useRouter();
 
   const sessionQuery = useQuery<AuthSessionState>({
     queryKey: ["auth", "me"],
-    queryFn: async () => {
-      try {
-        return await apiFetch<AuthSessionState>("/api/auth/me");
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          return { authenticated: false, user: null };
-        }
-        throw err;
-      }
-    },
+    queryFn: () => apiFetch<AuthSessionState>("/api/auth/me"),
     staleTime: 30_000,
     retry: false,
   });
 
-  const logout = useCallback(async () => {
-    try {
-      await apiFetch("/api/auth/logout", { method: "POST" });
-    } finally {
-      queryClient.clear();
-      router.replace("/login");
-    }
-  }, [queryClient, router]);
-
-  const setAuthenticatedUser = useCallback(
-    (user: UserProfile) => {
-      queryClient.setQueryData<AuthSessionState>(["auth", "me"], {
-        authenticated: true,
-        user,
+  const roleMutation = useMutation({
+    mutationFn: async (role: UserRole) =>
+      apiFetch<AuthSessionState>("/api/auth/role", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role }),
+      }),
+    onSuccess: async (nextSession) => {
+      queryClient.setQueryData<AuthSessionState>(["auth", "me"], nextSession);
+      await queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey[0] !== "auth",
       });
     },
-    [queryClient]
+  });
+
+  const switchRole = useCallback(
+    async (role: UserRole) => {
+      await roleMutation.mutateAsync(role);
+    },
+    [roleMutation]
   );
 
   return {
@@ -50,7 +42,7 @@ export function useAuth() {
     authenticated: Boolean(sessionQuery.data?.authenticated && sessionQuery.data?.user),
     isLoading: sessionQuery.isLoading,
     error: sessionQuery.error,
-    logout,
-    setAuthenticatedUser,
+    isSwitchingRole: roleMutation.isPending,
+    switchRole,
   };
 }

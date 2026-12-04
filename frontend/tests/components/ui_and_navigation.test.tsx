@@ -4,14 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdvisoryVsGateComparison } from "@/components/investigations/advisory-vs-gate";
 import { AppShell } from "@/components/layout/app-shell";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/ui/states";
-import LoginPage from "@/app/login/page";
 import NewInvestigationPage from "@/app/investigations/new/page";
 import type { UserProfile } from "@/lib/types";
 
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
-const mockSetAuthenticatedUser = vi.fn();
-const mockLogout = vi.fn();
+const mockSwitchRole = vi.fn();
 let mockCurrentUser: UserProfile | null = {
   id: "u-analyst",
   email: "analyst@resolveai.dev",
@@ -49,8 +47,8 @@ vi.mock("@/hooks/use-auth", () => ({
     authenticated: Boolean(mockCurrentUser),
     isLoading: false,
     error: null,
-    logout: mockLogout,
-    setAuthenticatedUser: mockSetAuthenticatedUser,
+    isSwitchingRole: false,
+    switchRole: mockSwitchRole,
   }),
 }));
 
@@ -155,57 +153,30 @@ describe("ResolveAI Frontend Components & Forms", () => {
     expect(screen.getByText(/Amount exceeds autonomous refund cap/)).toBeInTheDocument();
   });
 
-  it("handles login errors and successful BFF sign-in without exposing JWTs in web storage", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ detail: "Invalid email or password" }), {
-          status: 401,
-          headers: { "Content-Type": "application/json" },
-        })
-      )
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            user: {
-              id: "u-rev",
-              email: "reviewer@resolveai.dev",
-              full_name: "Riley Reviewer",
-              role: "reviewer",
-              is_active: true,
-            },
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } }
-        )
-      );
+  it("allows switching operator role from header without login", () => {
+    const adminUser: UserProfile = {
+      id: "u-admin",
+      email: "admin@resolveai.dev",
+      full_name: "Alex Morgan (Admin)",
+      role: "admin",
+      is_active: true,
+      created_at: "2026-01-01T00:00:00Z",
+    };
+    const onRoleChange = vi.fn();
 
-    render(<LoginPage />);
+    render(
+      <AppShell title="Operations Overview" user={adminUser} onRoleChange={onRoleChange}>
+        <div>Child Content</div>
+      </AppShell>
+    );
 
-    fireEvent.change(screen.getByLabelText(/Work Email/i), {
-      target: { value: "reviewer@resolveai.dev" },
-    });
-    fireEvent.change(screen.getByLabelText(/Password/i), {
-      target: { value: "WrongPassword!" },
-    });
-    fireEvent.submit(screen.getByRole("button", { name: /Sign In/i }).closest("form")!);
+    const roleSelect = screen.getByLabelText(/Switch operator role/i) as HTMLSelectElement;
+    expect(roleSelect.value).toBe("admin");
+    expect(screen.queryByRole("button", { name: /Sign out/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Sign In/i)).not.toBeInTheDocument();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid email or password");
-
-    fireEvent.change(screen.getByLabelText(/Password/i), {
-      target: { value: "ResolveAI-Dev-2026!" },
-    });
-    fireEvent.submit(screen.getByRole("button", { name: /Sign In/i }).closest("form")!);
-
-    await waitFor(() => {
-      expect(mockSetAuthenticatedUser).toHaveBeenCalledWith(
-        expect.objectContaining({ role: "reviewer" })
-      );
-      expect(mockReplace).toHaveBeenCalledWith("/");
-    });
-
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(localStorage.length).toBe(0);
-    expect(sessionStorage.length).toBe(0);
+    fireEvent.change(roleSelect, { target: { value: "reviewer" } });
+    expect(onRoleChange).toHaveBeenCalledWith("reviewer");
   });
 
   it("validates investigation amount input before calling backend API", async () => {

@@ -6,7 +6,6 @@ import {
   ClipboardCheck,
   FileSearch,
   FolderKanban,
-  LogOut,
   Plus,
   ShieldCheck,
   Users,
@@ -36,13 +35,21 @@ const NAV_ITEMS: NavItem[] = [
   { label: "User Administration", href: "/admin/users", icon: Users, minRole: "admin" },
 ];
 
+const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
+  { value: "admin", label: "Admin" },
+  { value: "senior_reviewer", label: "Senior Reviewer" },
+  { value: "reviewer", label: "Reviewer" },
+  { value: "analyst", label: "Analyst" },
+];
+
 export function AppShell({
   title,
   subtitle,
   user,
   health,
   readiness,
-  onLogout,
+  onRoleChange,
+  isSwitchingRole = false,
   children,
 }: {
   title: string;
@@ -50,7 +57,8 @@ export function AppShell({
   user: UserProfile | null;
   health?: HealthResponse | null;
   readiness?: ReadinessResponse | null;
-  onLogout?: () => void;
+  onRoleChange?: (role: UserRole) => void;
+  isSwitchingRole?: boolean;
   children: ReactNode;
 }) {
   const pathname = usePathname();
@@ -119,33 +127,13 @@ export function AppShell({
             </div>
           )}
 
-          {user ? (
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="truncate font-medium text-[#F8FAFC]">{user.full_name}</div>
-                <div className="truncate text-[11px] text-[#94A3B8]">
-                  {formatRoleLabel(user.role)}
-                </div>
+          {user && (
+            <div className="min-w-0">
+              <div className="truncate font-medium text-[#F8FAFC]">{user.full_name}</div>
+              <div className="truncate text-[11px] text-[#94A3B8]">
+                {formatRoleLabel(user.role)}
               </div>
-              {onLogout && (
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  title="Sign out"
-                  aria-label="Sign out"
-                  className="rounded p-1.5 text-[#94A3B8] hover:bg-[#1E293B] hover:text-white"
-                >
-                  <LogOut className="h-4 w-4" strokeWidth={1.6} />
-                </button>
-              )}
             </div>
-          ) : (
-            <Link
-              href="/login"
-              className="block rounded bg-[#1D4ED8] px-3 py-1.5 text-center font-medium text-white hover:bg-[#1E40AF]"
-            >
-              Sign In
-            </Link>
           )}
         </div>
       </aside>
@@ -171,6 +159,31 @@ export function AppShell({
                 className="h-8 w-48 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
               />
             </form>
+
+            {user && (
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="operator-role-select"
+                  className="hidden sm:inline text-xs font-medium text-[#64748B]"
+                >
+                  Role
+                </label>
+                <select
+                  id="operator-role-select"
+                  aria-label="Switch operator role"
+                  value={user.role}
+                  disabled={isSwitchingRole || !onRoleChange}
+                  onChange={(e) => onRoleChange?.(e.target.value as UserRole)}
+                  className="h-8 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2 text-xs font-medium text-[#0F172A] focus:border-[#1D4ED8] focus:bg-white focus:outline-none disabled:opacity-60"
+                >
+                  {ROLE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {readiness && (
               <Badge tone={readiness.status === "ready" ? "success" : "critical"}>
