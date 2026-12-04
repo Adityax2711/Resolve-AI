@@ -144,3 +144,27 @@ def test_production_guardrails_reject_insecure_defaults() -> None:
     )
     assert valid_prod.app_env == "production"
     assert valid_prod.rate_limit_fallback_mode == "fail_closed"
+
+
+def test_vercel_neon_and_upstash_url_normalization(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Normalize Neon POSTGRES_URL sslmode and Upstash KV_URL when running on Vercel."""
+    from app.agent.checkpointer import to_psycopg_conn_string
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv(
+        "POSTGRES_URL",
+        "postgresql://user:pass@ep-demo.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
+    )
+    monkeypatch.setenv("KV_URL", "rediss://default:secret@demo.upstash.io:6379")
+
+    cfg = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert cfg.database_url == (
+        "postgresql+asyncpg://user:pass@ep-demo.us-east-1.aws.neon.tech/neondb?ssl=require"
+    )
+    assert cfg.redis_url == "rediss://default:secret@demo.upstash.io:6379"
+    assert (
+        to_psycopg_conn_string(cfg.database_url)
+        == "postgresql://user:pass@ep-demo.us-east-1.aws.neon.tech/neondb?sslmode=require"
+    )

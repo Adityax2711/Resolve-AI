@@ -69,6 +69,10 @@ async def run_async_migrations() -> None:
 
 def run_migrations_online() -> None:
     """Entrypoint for online Alembic migrations."""
+    existing_conn = config.attributes.get("connection")
+    if existing_conn is not None:
+        do_run_migrations(existing_conn)
+        return
     asyncio.run(run_async_migrations())
 
 

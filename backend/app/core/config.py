@@ -1,13 +1,42 @@
 """Validated environment settings for ResolveAI."""
 
 import ipaddress
+import os
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEV_DEFAULT_JWT_SECRET = "dev-only-change-this-secret-key-at-least-32-chars"
+
+
+def _normalize_asyncpg_url(value: str) -> str:
+    """Normalize Neon/Postgres URIs to asyncpg scheme and asyncpg-compatible SSL params."""
+    if value.startswith("postgres://"):
+        value = value.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif value.startswith("postgresql://"):
+        value = value.replace("postgresql://", "postgresql+asyncpg://", 1)
+    if not value.startswith("postgresql+asyncpg://"):
+        raise ValueError("Database URL must use a PostgreSQL scheme.")
+
+    parts = urlsplit(value)
+    if not parts.query:
+        return value
+
+    query_pairs: list[tuple[str, str]] = []
+    for k, v in parse_qsl(parts.query, keep_blank_values=True):
+        if k == "channel_binding":
+            continue
+        if k == "sslmode":
+            ssl_val = "require" if v in ("require", "verify-full", "verify-ca") else v
+            query_pairs.append(("ssl", ssl_val))
+        else:
+            query_pairs.append((k, v))
+    return urlunsplit(
+        (parts.scheme, parts.netloc, parts.path, urlencode(query_pairs), parts.fragment)
+    )
 
 
 class Settings(BaseSettings):
@@ -68,6 +97,7 @@ class Settings(BaseSettings):
     )
 
     # Bootstrapping & Guardrails
+    auto_run_migrations: bool = False
     seed_on_startup: bool = True
     llm_provider: Literal["mock", "openai", "anthropic", "gemini"] = "mock"
     llm_model: str = ""
@@ -97,10 +127,28 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     gemini_api_key: str = ""
 
+    @model_validator(mode="before")
+    @classmethod
+    def apply_vercel_storage_fallbacks(cls, data: Any) -> Any:
+        """Accept Marketplace POSTGRES_URL / KV_URL aliases automatically when running on Vercel."""
+        if not isinstance(data, dict) or not os.environ.get("VERCEL"):
+            return data
+        if (
+            "database_url" not in data
+            and "DATABASE_URL" not in os.environ
+            and os.environ.get("POSTGRES_URL")
+        ):
+            data["database_url"] = os.environ["POSTGRES_URL"]
+        if "redis_url" not in data and "REDIS_URL" not in os.environ and os.environ.get("KV_URL"):
+            data["redis_url"] = os.environ["KV_URL"]
+        return data
+
     @field_validator("database_url", "test_database_url")
     @classmethod
     def validate_async_postgres_url(cls, value: str) -> str:
-        """Ensure SQLAlchemy asyncpg scheme is used for async database access."""
+        """Ensure SQLAlchemy asyncpg scheme is used (or normalized on Vercel Marketplace)."""
+        if os.environ.get("VERCEL"):
+            return _normalize_asyncpg_url(value)
         if not value.startswith("postgresql+asyncpg://"):
             raise ValueError("Database URL must use the 'postgresql+asyncpg://' scheme.")
         return value

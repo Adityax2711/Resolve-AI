@@ -1,0 +1,14 @@
+.git/
+backend/.venv/
+backend/tests/
+backend/.pytest_cache/
+backend/.mypy_cache/
+backend/.ruff_cache/
+frontend/node_modules/
+frontend/.next/
+frontend/test-results/
+frontend/playwright-report/
+docs/
+monitoring/
+.env
+.env.local

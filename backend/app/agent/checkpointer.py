@@ -7,6 +7,7 @@ import threading
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import (
@@ -25,10 +26,22 @@ def to_psycopg_conn_string(database_url: str | None = None) -> str:
     """Convert SQLAlchemy asyncpg URL to standard postgresql:// URI for psycopg."""
     url = database_url or get_settings().database_url
     if url.startswith("postgresql+asyncpg://"):
-        return url.replace("postgresql+asyncpg://", "postgresql://", 1)
-    if url.startswith("postgresql+psycopg://"):
-        return url.replace("postgresql+psycopg://", "postgresql://", 1)
-    return url
+        url = url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    elif url.startswith("postgresql+psycopg://"):
+        url = url.replace("postgresql+psycopg://", "postgresql://", 1)
+    elif url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    pairs = []
+    for k, v in parse_qsl(parts.query, keep_blank_values=True):
+        if k == "ssl":
+            pairs.append(("sslmode", "require" if v.lower() in ("true", "require") else v))
+        else:
+            pairs.append((k, v))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(pairs), parts.fragment))
 
 
 class _SelectorThreadCheckpointProxy(BaseCheckpointSaver[Any]):

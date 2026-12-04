@@ -24,6 +24,7 @@ from app.core.database import (
     engine,
 )
 from app.core.logging import configure_logging
+from app.core.migrations import ensure_migrations_applied
 from app.core.redis import check_redis_readiness, create_redis_client
 from app.middleware.rate_limit import RateLimitMiddleware
 from app.middleware.request_context import RequestContextMiddleware
@@ -44,6 +45,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.redis = create_redis_client()
     app.state.db_session_factory = AsyncSessionLocal
     app.state.database_url = settings.database_url
+
+    if settings.auto_run_migrations:
+        await ensure_migrations_applied(engine)
 
     if settings.seed_on_startup:
         async with AsyncSessionLocal() as session:
