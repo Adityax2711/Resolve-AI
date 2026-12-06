@@ -110,6 +110,7 @@ export default function NewInvestigationPage() {
                     value={orderRef}
                     onChange={(e) => setOrderRef(e.target.value)}
                     placeholder="ORD-10001"
+                    className="measured"
                   />
                 </div>
               </div>
@@ -124,7 +125,7 @@ export default function NewInvestigationPage() {
                   minLength={5}
                   value={reasonText}
                   onChange={(e) => setReasonText(e.target.value)}
-                  placeholder="Describe the issue (e.g., damaged item on arrival, wrong SKU, missing part)..."
+                  placeholder="Describe the issue (e.g., damaged item on arrival, wrong SKU, missing part)"
                 />
               </div>
 
@@ -138,6 +139,7 @@ export default function NewInvestigationPage() {
                     value={amountMajor}
                     onChange={(e) => setAmountMajor(e.target.value)}
                     placeholder="45.00"
+                    className="measured"
                   />
                 </div>
 
@@ -184,24 +186,24 @@ export default function NewInvestigationPage() {
                     type="text"
                     value={idempotencyKey}
                     onChange={(e) => setIdempotencyKey(e.target.value)}
-                    className="font-mono text-xs"
+                    className="measured text-xs"
                   />
                 </div>
 
                 <div className="flex items-end pb-2">
-                  <label className="flex items-center gap-2 text-xs text-[#334155]">
+                  <label className="flex items-center gap-2 text-xs text-ink-2">
                     <input
                       type="checkbox"
                       checked={isSimulation}
                       onChange={(e) => setIsSimulation(e.target.checked)}
-                      className="h-4 w-4 rounded border-[#CBD5E1]"
+                      className="h-4 w-4 rounded border-rule-2 accent-accent"
                     />
                     Mark case as simulation run
                   </label>
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 border-t border-[#E2E8F0] pt-4">
+              <div className="flex justify-end gap-2 border-t border-rule pt-4">
                 <Button type="button" variant="secondary" onClick={() => router.push("/cases")}>
                   Cancel
                 </Button>

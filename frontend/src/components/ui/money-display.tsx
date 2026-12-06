@@ -13,7 +13,7 @@ export function MoneyDisplay({
 }) {
   const formatted = formatMoney(amountCents, currency);
   return (
-    <span className={`font-mono tabular-nums text-[#0F172A] ${className}`}>
+    <span className={`measured text-ink ${className}`}>
       {formatted}
       {showCode && amountCents !== null && amountCents !== undefined ? ` ${currency.toUpperCase()}` : ""}
     </span>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Sparkles, Wand2 } from "lucide-react";
+import { Sparkles, Wand2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -37,7 +37,7 @@ const AI_DEMO_PRESETS: AiDemoPreset[] = [
   {
     id: "human-review",
     label: "Human Review ($320)",
-    outcomeHint: "Exceeds $150 auto cap -> HITL pause",
+    outcomeHint: "Exceeds $150 auto cap and pauses for human review",
     customerEmail: "marcus.chen@example.com",
     orderRef: "ORD-10002",
     amountMajor: "320.00",
@@ -46,7 +46,7 @@ const AI_DEMO_PRESETS: AiDemoPreset[] = [
   {
     id: "policy-reject",
     label: "Policy Reject ($75)",
-    outcomeHint: "Delivered 50 days ago (outside 30d rule)",
+    outcomeHint: "Delivered 50 days ago (outside 30d window)",
     customerEmail: "carlos.vega@example.com",
     orderRef: "ORD-10004",
     amountMajor: "75.00",
@@ -141,41 +141,35 @@ export function QuickAiLauncher() {
         : null);
 
   return (
-    <Card className="border-[#CBD5E1] bg-gradient-to-br from-white via-[#F8FAFC] to-[#EFF6FF]/60">
+    <Card className="border-rule-2 bg-paper-2">
       <CardHeader>
-        <div className="flex items-start gap-2.5">
-          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#1D4ED8]/10 text-[#1D4ED8]">
-            <Sparkles className="h-4 w-4" />
-          </div>
+        <div className="flex items-start gap-3">
+          <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-cool" strokeWidth={1.75} />
           <div>
-            <CardTitle className="flex flex-wrap items-center gap-2">
-              <span>AI Investigation Launcher</span>
-              <Badge tone="info">
-                LLM: {healthQuery.data?.llm_provider ?? "active"}
-              </Badge>
-              <Badge tone="neutral">
-                Retrieval: {healthQuery.data?.retrieval_mode ?? "postgres_fts"}
-              </Badge>
-            </CardTitle>
-            <CardDescription className="mt-0.5">
-              Test the 9-node LangGraph AI classifier, policy search, risk scoring, and deterministic authorization gate right from here.
+            <CardTitle>AI Investigation Launcher</CardTitle>
+            <CardDescription className="mt-1">
+              Run the 9-node LangGraph classifier, policy lookup, risk scoring, and deterministic authorization gate.
             </CardDescription>
           </div>
         </div>
 
-        <Link
-          href="/investigations/new"
-          className="inline-flex items-center gap-1 text-xs font-medium text-[#1D4ED8] hover:underline"
-        >
-          Advanced Form
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone="info">LLM: {healthQuery.data?.llm_provider ?? "active"}</Badge>
+          <Badge tone="neutral">
+            Retrieval: {healthQuery.data?.retrieval_mode ?? "postgres_fts"}
+          </Badge>
+          <Link
+            href="/investigations/new"
+            className="ml-1 text-xs font-medium text-ink-2 underline decoration-rule-2 hover:text-accent"
+          >
+            Open full intake form
+          </Link>
+        </div>
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {/* Preset Selector Pills */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-[#475569]">Try a sample AI scenario:</span>
+          <span className="text-xs font-medium text-muted">Sample AI scenarios:</span>
           {AI_DEMO_PRESETS.map((preset) => {
             const active = selectedPresetId === preset.id;
             return (
@@ -184,17 +178,17 @@ export function QuickAiLauncher() {
                 type="button"
                 onClick={() => applyPreset(preset)}
                 title={preset.outcomeHint}
-                className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`console-btn console-hit rounded-md border px-2.5 py-1.5 text-xs font-medium ${
                   active
-                    ? "border-[#1D4ED8] bg-[#1D4ED8] text-white"
-                    : "border-[#CBD5E1] bg-white text-[#334155] hover:border-[#94A3B8] hover:bg-[#F8FAFC]"
+                    ? "border-cool bg-cool-soft text-cool"
+                    : "border-rule-2 bg-paper-3 text-ink-2 hover:bg-paper-2 hover:text-ink"
                 }`}
               >
                 {preset.label}
               </button>
             );
           })}
-          <span className="text-[11px] text-[#64748B]">
+          <span className="text-xs text-muted">
             {AI_DEMO_PRESETS.find((p) => p.id === selectedPresetId)?.outcomeHint}
           </span>
         </div>
@@ -225,6 +219,7 @@ export function QuickAiLauncher() {
                 value={orderRef}
                 onChange={(e) => setOrderRef(e.target.value)}
                 placeholder="ORD-10001"
+                className="measured"
               />
             </div>
 
@@ -237,6 +232,7 @@ export function QuickAiLauncher() {
                 value={amountMajor}
                 onChange={(e) => setAmountMajor(e.target.value)}
                 placeholder="45.00"
+                className="measured"
               />
             </div>
           </div>
@@ -253,15 +249,11 @@ export function QuickAiLauncher() {
                 rows={2}
                 value={reasonText}
                 onChange={(e) => setReasonText(e.target.value)}
-                placeholder="Describe the refund issue..."
+                placeholder="Describe the refund issue"
               />
             </div>
 
-            <Button
-              type="submit"
-              loading={runInvestigation.isPending}
-              className="shrink-0 sm:h-10"
-            >
+            <Button type="submit" loading={runInvestigation.isPending} className="shrink-0">
               <Wand2 className="h-4 w-4" />
               Run AI Investigation
             </Button>

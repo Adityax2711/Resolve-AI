@@ -40,20 +40,20 @@ export default function AuditTrailPage() {
     {
       key: "seq_id",
       header: "Seq",
-      render: (row) => <span className="font-mono text-xs tabular-nums">#{row.seq_id}</span>,
+      render: (row) => <span className="measured text-xs text-cool">#{row.seq_id}</span>,
     },
     {
       key: "action",
       header: "Action",
-      render: (row) => <span className="font-mono text-xs font-semibold text-[#0F172A]">{row.action}</span>,
+      render: (row) => <span className="measured text-xs font-medium text-ink">{row.action}</span>,
     },
     {
       key: "actor",
       header: "Actor",
       render: (row) => (
         <div className="text-xs">
-          <Badge tone="neutral">{row.actor_role || row.actor_type}</Badge>
-          <div className="mt-0.5 truncate max-w-[150px] font-mono text-[11px] text-[#64748B]">
+          <Badge tone="warning">{row.actor_role || row.actor_type}</Badge>
+          <div className="measured mt-0.5 max-w-40 truncate text-xs text-muted">
             {row.actor_id}
           </div>
         </div>
@@ -63,7 +63,7 @@ export default function AuditTrailPage() {
       key: "resource",
       header: "Resource",
       render: (row) => (
-        <div className="font-mono text-xs text-[#334155]">
+        <div className="measured text-xs text-ink-2">
           {row.resource_type}: {row.resource_id.slice(0, 12)}
         </div>
       ),
@@ -72,7 +72,7 @@ export default function AuditTrailPage() {
       key: "hash",
       header: "Entry Hash",
       render: (row) => (
-        <span className="font-mono text-[11px] text-[#64748B]">
+        <span className="measured text-xs text-cool">
           {row.entry_hash.slice(0, 16)}…
         </span>
       ),
@@ -81,7 +81,7 @@ export default function AuditTrailPage() {
       key: "created_at",
       header: "Timestamp",
       render: (row) => (
-        <span className="text-xs text-[#64748B] tabular-nums">
+        <span className="measured text-xs text-muted">
           {formatDateTime(row.created_at)}
         </span>
       ),
@@ -94,7 +94,7 @@ export default function AuditTrailPage() {
       subtitle="Append-only SHA-256 hash-chained audit ledger with server-side PII/secret redaction"
       minRole="senior_reviewer"
     >
-      <div className="mx-auto max-w-7xl space-y-4">
+      <div className="space-y-4">
         <Card>
           <CardContent className="grid grid-cols-1 gap-3 p-4 md:grid-cols-4">
             <Input
@@ -123,6 +123,7 @@ export default function AuditTrailPage() {
               }}
               placeholder="Case UUID"
               aria-label="Filter by Case UUID"
+              className="measured"
             />
             <Button
               variant="secondary"
@@ -167,39 +168,45 @@ export default function AuditTrailPage() {
         >
           {selectedEntry && (
             <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-2 rounded bg-[#F8FAFC] p-3">
+              <div className="grid grid-cols-2 gap-2 rounded border border-rule bg-paper-3 p-3">
                 <div>
-                  <span className="text-[#64748B]">Event ID:</span>{" "}
-                  <span className="font-mono text-[#0F172A]">{selectedEntry.event_id}</span>
+                  <span className="text-muted">Event ID:</span>{" "}
+                  <span className="measured text-ink">{selectedEntry.event_id}</span>
                 </div>
                 <div>
-                  <span className="text-[#64748B]">Timestamp:</span>{" "}
-                  <span className="tabular-nums text-[#0F172A]">
+                  <span className="text-muted">Timestamp:</span>{" "}
+                  <span className="measured text-ink">
                     {formatDateTime(selectedEntry.created_at)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[#64748B]">Actor:</span>{" "}
-                  <span className="font-mono text-[#0F172A]">
-                    {selectedEntry.actor_type} ({selectedEntry.actor_role || "—"})
+                  <span className="text-muted">Actor:</span>{" "}
+                  <span className="text-ink">
+                    {selectedEntry.actor_type} ({selectedEntry.actor_role || "system"})
                   </span>
                 </div>
                 <div>
-                  <span className="text-[#64748B]">Case ID:</span>{" "}
-                  <span className="font-mono text-[#0F172A]">{selectedEntry.case_id || "—"}</span>
+                  <span className="text-muted">Case ID:</span>{" "}
+                  <span className="measured text-ink">{selectedEntry.case_id || "None"}</span>
                 </div>
               </div>
 
               <div>
-                <div className="mb-1 font-semibold text-[#475569]">Redacted Metadata</div>
-                <pre className="max-h-44 overflow-auto rounded border border-[#E2E8F0] bg-[#F8FAFC] p-3 font-mono text-[11px] text-[#0F172A]">
+                <div className="mb-1 font-medium text-muted">Redacted Metadata</div>
+                <pre className="measured max-h-44 overflow-auto rounded border border-rule bg-paper-3 p-3 text-xs text-ink">
                   {JSON.stringify(selectedEntry.details, null, 2)}
                 </pre>
               </div>
 
-              <div className="space-y-1 rounded border border-[#E2E8F0] p-3 font-mono text-[11px] text-[#475569]">
-                <div className="truncate">prev_hash: {selectedEntry.prev_hash}</div>
-                <div className="truncate">entry_hash: {selectedEntry.entry_hash}</div>
+              <div className="space-y-1.5 rounded border border-rule bg-paper-3 p-3 text-xs">
+                <div className="truncate">
+                  <span className="text-muted">Previous Hash: </span>
+                  <span className="measured text-cool">{selectedEntry.prev_hash}</span>
+                </div>
+                <div className="truncate">
+                  <span className="text-muted">Entry Hash: </span>
+                  <span className="measured text-cool">{selectedEntry.entry_hash}</span>
+                </div>
               </div>
             </div>
           )}

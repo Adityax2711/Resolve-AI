@@ -112,8 +112,8 @@ function ReviewQueueContent({
       header: "Case #",
       render: (row) => (
         <div>
-          <div className="font-mono text-xs font-semibold text-[#1D4ED8]">{row.case_number}</div>
-          <div className="text-[11px] text-[#64748B]">v{row.version}</div>
+          <div className="measured text-xs font-medium text-accent">{row.case_number}</div>
+          <div className="measured text-xs text-muted">Version {row.version}</div>
         </div>
       ),
     },
@@ -148,14 +148,14 @@ function ReviewQueueContent({
       key: "escalation_reason",
       header: "Escalation Reason",
       render: (row) => (
-        <span className="line-clamp-2 max-w-xs text-xs text-[#334155]">{row.escalation_reason}</span>
+        <span className="line-clamp-2 max-w-xs text-xs text-ink-2">{row.escalation_reason}</span>
       ),
     },
     {
       key: "created_at",
       header: "Queued",
       render: (row) => (
-        <span className="text-xs text-[#64748B] tabular-nums">
+        <span className="measured text-xs text-muted">
           {formatDateTime(row.created_at)}
         </span>
       ),
@@ -163,7 +163,7 @@ function ReviewQueueContent({
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-4">
+    <div className="space-y-4">
       <Card>
         <CardContent className="p-4">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
@@ -203,12 +203,12 @@ function ReviewQueueContent({
               <option value="created_at">Sort: Most Recent</option>
             </Select>
 
-            <label className="flex items-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs text-[#334155]">
+            <label className="flex h-10 items-center gap-2 rounded-md border border-rule-2 bg-paper-3 px-3 text-xs text-ink-2">
               <input
                 type="checkbox"
                 checked={assignedOnlyMe}
                 onChange={(e) => onAssignedChange(e.target.checked)}
-                className="h-4 w-4 rounded border-[#CBD5E1]"
+                className="h-4 w-4 rounded border-rule-2 accent-accent"
               />
               Assigned to me only
             </label>

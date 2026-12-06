@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Activity, CheckCircle2, ClipboardCheck, Clock, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import {
   Bar,
@@ -89,38 +88,34 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
     : [];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="space-y-6">
       <QuickAiLauncher />
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Hairline KPI Strip */}
+      <div className="console-panel-grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
           label="Total Refund Cases"
           value={ov.total_cases}
-          subtext={`${ov.approved_cases} approved · ${ov.rejected_cases} rejected`}
-          icon={<Activity className="h-4 w-4" />}
+          subtext={`${ov.approved_cases} approved, ${ov.rejected_cases} rejected`}
         />
         <KpiCard
           label="Pending Human Reviews"
           value={ov.pending_human_reviews}
           subtext={`${ov.human_reviewed_count} completed reviews`}
-          icon={<ClipboardCheck className="h-4 w-4" />}
         />
         <KpiCard
           label="Authorization Split"
           value={`${ov.auto_authorized_count} Auto`}
           subtext={`${ov.human_reviewed_count} human-reviewed decisions`}
-          icon={<CheckCircle2 className="h-4 w-4" />}
         />
         <KpiCard
           label="Avg Investigation Latency"
           value={formatDuration(ov.avg_investigation_duration_seconds)}
-          subtext={`${ov.completed_investigations} completed · ${ov.failed_investigations} failed`}
-          icon={<Clock className="h-4 w-4" />}
+          subtext={`${ov.completed_investigations} completed, ${ov.failed_investigations} failed`}
         />
       </div>
 
-      {/* Simulated Refund Volume by Currency (never mixed into one total) */}
+      {/* Simulated Refund Volume by Currency */}
       <Card>
         <CardHeader>
           <div>
@@ -129,7 +124,7 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
               Totals are grouped strictly per ISO currency code using integer minor-unit ledger records.
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link href="/cases">
               <Button variant="secondary" size="sm">
                 View Case Directory
@@ -137,7 +132,9 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
             </Link>
             {roleAtLeast(user.role, "reviewer") && (
               <Link href="/reviews">
-                <Button size="sm">Open Review Queue</Button>
+                <Button variant="secondary" size="sm">
+                  Open Review Queue
+                </Button>
               </Link>
             )}
           </div>
@@ -146,24 +143,24 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
           {ov.simulated_refund_totals_by_currency.length === 0 ? (
             <EmptyState
               title="No simulated refunds executed yet"
-              description="Submit a refund investigation to see per-currency simulated ledger totals."
+              description="Submit a refund investigation above to see per-currency simulated ledger totals."
             />
           ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {ov.simulated_refund_totals_by_currency.map((item) => (
                 <div
                   key={item.currency}
-                  className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3"
+                  className="rounded-md border border-rule bg-paper-3 px-4 py-3"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-xs font-semibold text-[#475569]">
+                    <span className="measured text-xs font-medium text-cool">
                       {item.currency}
                     </span>
-                    <span className="text-xs text-[#64748B] tabular-nums">
+                    <span className="measured text-xs text-muted">
                       {item.transaction_count} tx
                     </span>
                   </div>
-                  <div className="mt-1.5 text-lg font-semibold">
+                  <div className="mt-1.5 text-lg font-medium">
                     <MoneyDisplay amountCents={item.total_amount_cents} currency={item.currency} />
                   </div>
                 </div>
@@ -172,14 +169,14 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
           )}
 
           {refundsQuery.data && (
-            <div className="mt-4 flex flex-wrap gap-4 border-t border-[#E2E8F0] pt-3 text-xs text-[#64748B] tabular-nums">
+            <div className="mt-4 flex flex-wrap gap-6 border-t border-rule pt-3 text-xs text-muted tabular-nums">
               <span>
                 Successful simulated refunds:{" "}
-                <strong className="text-[#065F46]">{refundsQuery.data.successful_refunds}</strong>
+                <strong className="measured text-ok">{refundsQuery.data.successful_refunds}</strong>
               </span>
               <span>
                 Failed refund attempts:{" "}
-                <strong className="text-[#991B1B]">
+                <strong className="measured text-bad">
                   {refundsQuery.data.failed_refund_attempts}
                 </strong>
               </span>
@@ -188,17 +185,17 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
         </CardContent>
       </Card>
 
-      {/* Charts Row */}
+      {/* Hairline Dual Instrument Charts */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <div>
               <CardTitle>Deterministic Risk Distribution</CardTitle>
               <CardDescription>
-                Assessments scored 0–100 by Python fraud & policy rules.
+                Assessments scored 0 to 100 by Python fraud and policy rules.
               </CardDescription>
             </div>
-            <ShieldAlert className="h-4 w-4 text-[#64748B]" />
+            <Badge tone="warning">Rules Engine</Badge>
           </CardHeader>
           <CardContent>
             {riskChartData.every((d) => d.count === 0) ? (
@@ -210,36 +207,37 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
               <div className="h-60 w-full">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={riskChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="tier" tick={{ fontSize: 12, fill: "#475569" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#64748B" }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" vertical={false} />
+                    <XAxis dataKey="tier" tick={{ fontSize: 12, fill: "var(--color-muted)" }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "var(--color-muted)" }} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "#FFFFFF",
-                        borderColor: "#E2E8F0",
+                        backgroundColor: "var(--color-paper-3)",
+                        borderColor: "var(--color-rule-2)",
+                        color: "var(--color-ink)",
                         borderRadius: "6px",
                         fontSize: "12px",
                       }}
                     />
-                    <Bar dataKey="count" fill="#1D4ED8" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="count" fill="var(--color-accent)" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             )}
 
             {riskQuery.data && riskQuery.data.human_review_rate_by_risk.length > 0 && (
-              <div className="mt-4 space-y-2 border-t border-[#E2E8F0] pt-3">
-                <div className="text-xs font-medium text-[#475569]">
+              <div className="mt-4 space-y-2 border-t border-rule pt-3">
+                <div className="text-xs font-medium text-ink-2">
                   Human Review Escalation Rate by Risk Tier
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {riskQuery.data.human_review_rate_by_risk.map((row) => (
                     <div
                       key={row.risk_tier}
-                      className="flex items-center gap-2 rounded border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1 text-xs"
+                      className="flex items-center gap-2 rounded border border-rule bg-paper-3 px-2.5 py-1 text-xs"
                     >
                       <RiskBadge tier={row.risk_tier} />
-                      <span className="tabular-nums text-[#475569]">
+                      <span className="measured text-ink-2">
                         {Math.round(row.human_review_rate * 100)}% ({row.escalated_cases}/
                         {row.total_cases})
                       </span>
@@ -260,7 +258,7 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
               </CardDescription>
             </div>
             {investigationsQuery.data && (
-              <Badge tone="neutral" className="tabular-nums">
+              <Badge tone="info" className="measured">
                 Success Rate: {Math.round(investigationsQuery.data.success_rate * 100)}%
               </Badge>
             )}
@@ -278,35 +276,41 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
                     data={workflowChartData}
                     margin={{ top: 8, right: 12, left: -12, bottom: 0 }}
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
-                    <XAxis dataKey="status" tick={{ fontSize: 12, fill: "#475569" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "#64748B" }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="var(--color-rule)" vertical={false} />
+                    <XAxis dataKey="status" tick={{ fontSize: 12, fill: "var(--color-muted)" }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: "var(--color-muted)" }} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "#FFFFFF",
-                        borderColor: "#E2E8F0",
+                        backgroundColor: "var(--color-paper-3)",
+                        borderColor: "var(--color-rule-2)",
+                        color: "var(--color-ink)",
                         borderRadius: "6px",
                         fontSize: "12px",
                       }}
                     />
-                    <Bar dataKey="count" fill="#0F172A" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="count" fill="var(--color-cool)" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             )}
 
             {reviewsQuery.data && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E8F0] pt-3 text-xs text-[#64748B] tabular-nums">
-                <span>
-                  Approved: <strong className="text-[#0F172A]">{reviewsQuery.data.approved_count}</strong>{" "}
-                  · Rejected:{" "}
-                  <strong className="text-[#0F172A]">{reviewsQuery.data.rejected_count}</strong> ·
-                  Escalated:{" "}
-                  <strong className="text-[#0F172A]">{reviewsQuery.data.escalated_count}</strong>
-                </span>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-3 text-xs text-muted tabular-nums">
+                <div className="flex flex-wrap gap-4">
+                  <span>
+                    Approved: <strong className="measured text-ink">{reviewsQuery.data.approved_count}</strong>
+                  </span>
+                  <span>
+                    Rejected: <strong className="measured text-ink">{reviewsQuery.data.rejected_count}</strong>
+                  </span>
+                  <span>
+                    Escalated:{" "}
+                    <strong className="measured text-accent">{reviewsQuery.data.escalated_count}</strong>
+                  </span>
+                </div>
                 <span>
                   Avg Review Time:{" "}
-                  <strong className="text-[#0F172A]">
+                  <strong className="measured text-ink">
                     {formatDuration(reviewsQuery.data.avg_review_duration_seconds)}
                   </strong>
                 </span>

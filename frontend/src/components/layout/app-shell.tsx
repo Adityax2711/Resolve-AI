@@ -6,13 +6,15 @@ import {
   ClipboardCheck,
   FileSearch,
   FolderKanban,
+  Menu,
   Plus,
   ShieldCheck,
   Users,
+  X,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatRoleLabel, roleAtLeast } from "@/lib/format";
@@ -64,8 +66,18 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [quickCaseId, setQuickCaseId] = useState("");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const visibleNav = NAV_ITEMS.filter((item) => roleAtLeast(user?.role ?? "analyst", item.minRole));
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [mobileNavOpen]);
 
   const handleJump = (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,22 +88,51 @@ export function AppShell({
   };
 
   return (
-    <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-      {/* Left Navigation Rail */}
-      <aside className="flex w-60 shrink-0 flex-col bg-[#0F172A] text-[#F8FAFC]">
-        <div className="flex h-14 items-center justify-between border-b border-[#1E293B] px-4">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded bg-[#1D4ED8] text-xs font-bold tracking-tight text-white">
+    <div className="flex min-h-screen bg-paper text-ink">
+      {mobileNavOpen && (
+        <button
+          type="button"
+          aria-label="Close navigation overlay"
+          onClick={() => setMobileNavOpen(false)}
+          className="fixed inset-0 z-30 bg-paper-3/80 lg:hidden"
+        />
+      )}
+
+      {/* Left Graphite Instrument Rail (Drawer below 60rem / 1024px) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col border-r border-rule bg-paper-3 text-ink transition-transform duration-200 ease-out lg:static lg:translate-x-0 ${
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex h-14 items-center justify-between border-b border-rule px-4">
+          <Link
+            href="/"
+            aria-label="ResolveAI home"
+            onClick={() => setMobileNavOpen(false)}
+            className="flex items-center gap-2.5"
+          >
+            <span className="measured flex h-7 w-7 items-center justify-center rounded border border-rule-2 bg-paper-2 text-xs font-medium text-accent">
               RA
             </span>
-            <span className="text-sm font-semibold tracking-tight">ResolveAI</span>
+            <span className="text-sm font-medium tracking-[-0.02em] text-ink">ResolveAI</span>
           </Link>
-          <span className="rounded bg-[#1E293B] px-1.5 py-0.5 font-mono text-[10px] text-[#94A3B8]">
-            {health?.environment ?? "ops"}
-          </span>
+
+          <div className="flex items-center gap-2">
+            <span className="measured rounded border border-rule bg-paper-2 px-1.5 py-0.5 text-[11px] text-cool">
+              {health?.environment ?? "ops"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              aria-label="Close navigation"
+              className="console-btn rounded p-1 text-muted hover:bg-paper-2 hover:text-ink lg:hidden"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
-        <nav aria-label="Primary navigation" className="flex-1 space-y-0.5 px-2.5 py-4">
+        <nav aria-label="Primary navigation" className="flex-1 space-y-1 px-2.5 py-4">
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const active =
@@ -100,37 +141,41 @@ export function AppShell({
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] font-medium transition-colors ${
+                onClick={() => setMobileNavOpen(false)}
+                className={`console-btn flex items-center gap-2.5 rounded-md border-l-2 px-3 py-2 text-sm font-medium ${
                   active
-                    ? "bg-[#1E293B] text-white"
-                    : "text-[#94A3B8] hover:bg-[#1E293B]/60 hover:text-[#F8FAFC]"
+                    ? "border-accent bg-paper-2 text-ink"
+                    : "border-transparent text-muted hover:bg-paper-2/60 hover:text-ink-2"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.6} />
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${active ? "text-accent" : "text-muted"}`}
+                  strokeWidth={1.6}
+                />
                 <span>{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
-        <div className="border-t border-[#1E293B] p-3 text-xs">
+        <div className="border-t border-rule p-3 text-xs">
           {health && (
-            <div className="mb-3 rounded bg-[#1E293B]/70 px-2.5 py-2 text-[11px] text-[#94A3B8]">
-              <div className="flex justify-between">
-                <span>LLM</span>
-                <span className="font-mono text-[#E2E8F0]">{health.llm_provider}</span>
+            <dl className="mb-3 space-y-1.5 rounded-md border border-rule bg-paper-2 px-3 py-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">LLM</dt>
+                <dd className="measured text-cool">{health.llm_provider}</dd>
               </div>
-              <div className="mt-0.5 flex justify-between">
-                <span>Retrieval</span>
-                <span className="font-mono text-[#E2E8F0]">{health.retrieval_mode}</span>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-muted">Retrieval</dt>
+                <dd className="measured text-cool">{health.retrieval_mode}</dd>
               </div>
-            </div>
+            </dl>
           )}
 
           {user && (
-            <div className="min-w-0">
-              <div className="truncate font-medium text-[#F8FAFC]">{user.full_name}</div>
-              <div className="truncate text-[11px] text-[#94A3B8]">
+            <div className="min-w-0 px-1">
+              <div className="truncate font-medium text-ink">{user.full_name}</div>
+              <div className="truncate text-xs text-accent">
                 {formatRoleLabel(user.role)}
               </div>
             </div>
@@ -138,25 +183,36 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Main Content Area */}
+      {/* Main Workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[#E2E8F0] bg-white px-6">
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-semibold tracking-[-0.015em] text-[#0F172A]">
-              {title}
-            </h1>
-            {subtitle && <p className="truncate text-xs text-[#64748B]">{subtitle}</p>}
+        <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-rule bg-paper px-4 py-2 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation"
+              aria-expanded={mobileNavOpen}
+              className="console-btn console-hit rounded-md border border-rule-2 bg-paper-2 p-2 text-ink hover:bg-paper-3 lg:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-medium tracking-[-0.02em] text-ink">
+                {title}
+              </h1>
+              {subtitle && <p className="hidden truncate text-xs text-muted sm:block">{subtitle}</p>}
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <form onSubmit={handleJump} className="hidden md:flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <form onSubmit={handleJump} className="hidden items-center xl:flex">
               <input
                 type="text"
                 value={quickCaseId}
                 onChange={(e) => setQuickCaseId(e.target.value)}
-                placeholder="Jump to Case UUID..."
+                placeholder="Jump to Case UUID"
                 aria-label="Jump to Case UUID"
-                className="h-8 w-48 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+                className="console-input measured h-9 w-48 rounded-md px-2.5 text-xs"
               />
             </form>
 
@@ -164,7 +220,7 @@ export function AppShell({
               <div className="flex items-center gap-1.5">
                 <label
                   htmlFor="operator-role-select"
-                  className="hidden sm:inline text-xs font-medium text-[#64748B]"
+                  className="hidden text-xs font-medium text-muted sm:inline"
                 >
                   Role
                 </label>
@@ -174,7 +230,7 @@ export function AppShell({
                   value={user.role}
                   disabled={isSwitchingRole || !onRoleChange}
                   onChange={(e) => onRoleChange?.(e.target.value as UserRole)}
-                  className="h-8 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2 text-xs font-medium text-[#0F172A] focus:border-[#1D4ED8] focus:bg-white focus:outline-none disabled:opacity-60"
+                  className="console-input h-9 rounded-md px-2.5 text-xs font-medium text-ink disabled:opacity-55"
                 >
                   {ROLE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -194,13 +250,14 @@ export function AppShell({
             <Link href="/investigations/new">
               <Button size="sm">
                 <Plus className="h-3.5 w-3.5" />
-                New Investigation
+                <span className="hidden sm:inline">New Investigation</span>
+                <span className="sm:hidden">Investigate</span>
               </Button>
             </Link>
           </div>
         </header>
 
-        <main className="flex-1 p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">{children}</main>
       </div>
     </div>
   );

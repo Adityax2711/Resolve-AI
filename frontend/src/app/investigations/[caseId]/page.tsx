@@ -85,8 +85,7 @@ function InvestigationDetailContent() {
         const latestReview = detail.human_reviews[detail.human_reviews.length - 1] ?? null;
 
         return (
-          <div className="mx-auto max-w-7xl space-y-6">
-            {/* Top Summary Bar */}
+          <div className="space-y-6">
             <Card>
               <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
                 <div className="flex flex-wrap items-center gap-3">
@@ -95,10 +94,13 @@ function InvestigationDetailContent() {
                     <RiskBadge tier={latestRisk.risk_tier} score={latestRisk.risk_score} />
                   )}
                   <Badge tone="neutral">{c.category || "unclassified"}</Badge>
-                  <span className="text-xs text-[#64748B]">
-                    Order: <strong className="font-mono text-[#0F172A]">{c.submitted_order_ref || "—"}</strong>
+                  <span className="text-xs text-muted">
+                    Order:{" "}
+                    <strong className="measured font-medium text-ink">
+                      {c.submitted_order_ref || "None"}
+                    </strong>
                   </span>
-                  <span className="text-xs text-[#64748B]">
+                  <span className="text-xs text-muted">
                     Requested:{" "}
                     <MoneyDisplay
                       amountCents={c.requested_amount_cents}
@@ -153,7 +155,6 @@ function InvestigationDetailContent() {
               currency={c.currency}
             />
 
-            {/* Evidence, Risk Factors, Transactions & Messages */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <Card>
                 <CardHeader>
@@ -161,34 +162,32 @@ function InvestigationDetailContent() {
                 </CardHeader>
                 <CardContent className="space-y-4 text-xs">
                   <div>
-                    <div className="font-semibold text-[#475569]">Customer Complaint</div>
-                    <p className="mt-1 rounded border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-[#0F172A]">
+                    <div className="font-medium text-muted">Customer Complaint</div>
+                    <p className="mt-1.5 rounded border border-rule bg-paper-3 p-3 text-ink">
                       {c.reason_text}
                     </p>
                   </div>
                   <div>
-                    <div className="font-semibold text-[#475569]">Deterministic Risk Factors</div>
+                    <div className="font-medium text-muted">Deterministic Risk Factors</div>
                     {latestRisk && latestRisk.risk_factors.length > 0 ? (
                       <ul className="mt-1.5 space-y-1.5">
                         {latestRisk.risk_factors.map((f, idx) => (
                           <li
                             key={idx}
-                            className="flex items-center justify-between rounded border border-[#E2E8F0] px-3 py-2"
+                            className="flex items-center justify-between rounded border border-rule bg-paper-3 px-3 py-2"
                           >
                             <div>
-                              <span className="font-mono font-semibold text-[#0F172A]">
-                                {f.code}
-                              </span>
-                              <span className="ml-2 text-[#475569]">{f.description}</span>
+                              <span className="measured font-medium text-cool">{f.code}</span>
+                              <span className="ml-2 text-ink-2">{f.description}</span>
                             </div>
-                            <Badge tone="warning" className="tabular-nums">
+                            <Badge tone="warning" className="measured">
                               +{f.points ?? 0}
                             </Badge>
                           </li>
                         ))}
                       </ul>
                     ) : (
-                      <p className="mt-1 text-[#64748B]">No adverse deterministic risk factors.</p>
+                      <p className="mt-1 text-muted">No adverse deterministic risk factors.</p>
                     )}
                   </div>
                 </CardContent>
@@ -200,26 +199,27 @@ function InvestigationDetailContent() {
                 </CardHeader>
                 <CardContent className="space-y-4 text-xs">
                   <div>
-                    <div className="font-semibold text-[#475569]">Simulated Refund Transactions</div>
+                    <div className="font-medium text-muted">Simulated Refund Transactions</div>
                     {detail.transactions.length === 0 ? (
-                      <p className="mt-1 text-[#64748B]">No simulated refund transactions recorded.</p>
+                      <p className="mt-1 text-muted">No simulated refund transactions recorded.</p>
                     ) : (
                       <div className="mt-1.5 space-y-2">
                         {detail.transactions.map((tx) => (
                           <div
                             key={tx.id}
-                            className="flex items-center justify-between rounded border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2"
+                            className="flex items-center justify-between rounded border border-rule bg-paper-3 px-3 py-2"
                           >
                             <div>
-                              <div className="font-mono font-semibold text-[#0F172A]">
+                              <div className="font-medium text-ink">
                                 <MoneyDisplay
                                   amountCents={tx.amount_cents}
                                   currency={tx.currency}
                                   showCode
                                 />
                               </div>
-                              <div className="text-[11px] text-[#64748B]">
-                                Source: {tx.authorization_source} · {formatDateTime(tx.created_at)}
+                              <div className="mt-0.5 text-xs text-muted">
+                                Source: {tx.authorization_source}{" "}
+                                <span className="measured">{formatDateTime(tx.created_at)}</span>
                               </div>
                             </div>
                             <StatusBadge status={tx.status} />
@@ -230,22 +230,23 @@ function InvestigationDetailContent() {
                   </div>
 
                   <div>
-                    <div className="font-semibold text-[#475569]">Customer Messages</div>
+                    <div className="font-medium text-muted">Customer Messages</div>
                     {detail.messages.length === 0 ? (
-                      <p className="mt-1 text-[#64748B]">No customer notifications sent yet.</p>
+                      <p className="mt-1 text-muted">No customer notifications sent yet.</p>
                     ) : (
                       <div className="mt-1.5 space-y-2">
                         {detail.messages.map((m) => (
                           <div
                             key={m.id}
-                            className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2"
+                            className="rounded border border-rule bg-paper-3 px-3 py-2"
                           >
                             <div className="flex items-center justify-between">
-                              <span className="font-semibold text-[#0F172A]">{m.subject}</span>
+                              <span className="font-medium text-ink">{m.subject}</span>
                               <StatusBadge status={m.delivery_status} />
                             </div>
-                            <div className="mt-0.5 text-[11px] text-[#64748B]">
-                              Template: {m.template_name} · {formatDateTime(m.sent_at)}
+                            <div className="mt-0.5 text-xs text-muted">
+                              Template: {m.template_name}{" "}
+                              <span className="measured">{formatDateTime(m.sent_at)}</span>
                             </div>
                           </div>
                         ))}
@@ -264,7 +265,7 @@ function InvestigationDetailContent() {
 
 export default function InvestigationDetailPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#F8FAFC]" />}>
+    <Suspense fallback={<div className="min-h-screen bg-paper" />}>
       <InvestigationDetailContent />
     </Suspense>
   );

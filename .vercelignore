@@ -12,3 +12,4 @@ docs/
 monitoring/
 .env
 .env.local
+.hallmark/

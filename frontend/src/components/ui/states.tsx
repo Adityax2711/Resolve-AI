@@ -11,10 +11,10 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[#CBD5E1] bg-white px-6 py-10 text-center">
-      <Inbox className="h-7 w-7 text-[#94A3B8]" strokeWidth={1.5} />
-      <h3 className="mt-2.5 text-sm font-semibold text-[#0F172A]">{title}</h3>
-      <p className="mt-1 max-w-md text-xs text-[#64748B]">{description}</p>
+    <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-rule-2 bg-paper-3 px-6 py-10 text-center">
+      <Inbox className="h-6 w-6 text-muted" strokeWidth={1.5} />
+      <h3 className="mt-2.5 text-sm font-medium text-ink">{title}</h3>
+      <p className="mt-1 max-w-md text-xs text-muted">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -30,12 +30,12 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
-      className="flex items-start gap-2.5 rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs text-[#991B1B]"
+      className="flex items-start gap-2.5 rounded-md border border-bad bg-bad-soft px-3.5 py-2.5 text-xs text-bad"
     >
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} />
       <div>
-        <div className="font-semibold">{title}</div>
-        <div className="mt-0.5">{message}</div>
+        <div className="font-medium">{title}</div>
+        <div className="mt-0.5 text-ink-2">{message}</div>
       </div>
     </div>
   );
@@ -47,7 +47,7 @@ export function LoadingSkeleton({ rows = 5 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
-          className="h-10 w-full animate-pulse rounded-md border border-[#E2E8F0] bg-[#F1F5F9]"
+          className="h-10 w-full rounded-md border border-rule bg-paper-3 motion-safe:animate-pulse motion-reduce:animate-none"
         />
       ))}
     </div>

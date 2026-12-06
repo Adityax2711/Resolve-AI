@@ -79,10 +79,10 @@ export function AuthenticatedShell({
                 </CardDescription>
               </div>
             </CardHeader>
-            <CardContent className="text-sm text-[#475569]">
+            <CardContent className="text-sm text-ink-2">
               Your account ({user.email}) is signed in as{" "}
-              <span className="font-semibold text-[#0F172A]">{formatRoleLabel(user.role)}</span>.
-              Contact an administrator if you require elevated operational permissions.
+              <span className="font-medium text-ink">{formatRoleLabel(user.role)}</span>.
+              Contact an administrator if you require those permissions.
             </CardContent>
           </Card>
         </div>

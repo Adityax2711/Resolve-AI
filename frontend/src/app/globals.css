@@ -1,35 +1,114 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: Console (deal 2/3, seed refund-investigation-human-review-61de) · redesign: full
+ * nav: collapsible graphite rail under 60rem plus compact header · signature: AI Investigation Launcher and 9-node timeline · states: loading, empty, error, full · console: graphite · copy: verbatim
+ * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: R, cut shadows, gradients, decorative KPI icons, middle dots, and tracked-caps badges down to hairline graphite seams */
 @import "tailwindcss";
-
-:root {
-  --bg-canvas: #f8fafc;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f1f5f9;
-  --bg-nav: #0f172a;
-  --bg-nav-active: #1e293b;
-  --border-hairline: #e2e8f0;
-  --border-strong: #cbd5e1;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --text-muted: #64748b;
-  --action-primary: #1d4ed8;
-  --action-primary-hover: #1e40af;
-}
+@import "./tokens.css";
+@import "./base.css";
 
 @theme inline {
-  --color-background: var(--bg-canvas);
-  --color-foreground: var(--text-primary);
-  --font-sans: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, monospace;
-}
-
-html,
-body {
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font-family: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  -webkit-font-smoothing: antialiased;
+  --color-background: var(--color-paper);
+  --color-foreground: var(--color-ink);
+  --color-paper: var(--color-paper);
+  --color-paper-2: var(--color-paper-2);
+  --color-paper-3: var(--color-paper-3);
+  --color-ink: var(--color-ink);
+  --color-ink-2: var(--color-ink-2);
+  --color-muted: var(--color-muted);
+  --color-rule: var(--color-rule);
+  --color-rule-2: var(--color-rule-2);
+  --color-accent: var(--color-accent);
+  --color-accent-ink: var(--color-accent-ink);
+  --color-accent-soft: var(--color-accent-soft);
+  --color-focus: var(--color-focus);
+  --color-cool: var(--color-cool);
+  --color-cool-soft: var(--color-cool-soft);
+  --color-ok: var(--color-ok);
+  --color-ok-soft: var(--color-ok-soft);
+  --color-bad: var(--color-bad);
+  --color-bad-soft: var(--color-bad-soft);
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-outlier);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.measured {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+.reading {
+  font-family: var(--font-outlier);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+.console-panel-grid {
+  display: grid;
+  gap: var(--rule-hair);
+  background: var(--color-rule);
+  color: var(--color-ink);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.console-panel-grid > * {
+  background: var(--color-paper-2);
+  color: var(--color-ink);
+}
+
+.console-hit {
+  position: relative;
+}
+
+.console-hit::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+
+.console-btn {
+  transition: background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out),
+    color var(--dur-micro) var(--ease-out),
+    transform var(--dur-micro) var(--ease-out);
+}
+
+.console-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.console-input {
+  border: 1px solid var(--color-rule-2);
+  background-color: var(--color-paper-3);
+  color: var(--color-ink);
+  outline: 2px solid transparent;
+  outline-offset: -3px;
+  transition: background-color var(--dur-micro) var(--ease-out),
+    border-color var(--dur-micro) var(--ease-out);
+}
+
+.console-input::placeholder {
+  color: var(--color-muted);
+}
+
+.console-input:hover:not(:disabled) {
+  background-color: var(--color-paper-2);
+}
+
+.console-input:focus-visible {
+  outline-color: var(--color-focus);
+  border-color: var(--color-rule-2);
+}
+
+.console-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }

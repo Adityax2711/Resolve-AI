@@ -54,36 +54,36 @@ export function DataTable<T>({
   const totalPages = showPagination ? Math.max(1, Math.ceil(total / limit)) : 1;
 
   return (
-    <div className="overflow-hidden rounded-lg border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <div className="overflow-hidden rounded-[10px] border border-rule bg-paper-2">
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-[13px]">
-          <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+        <table className="w-full border-collapse text-left text-sm">
+          <thead className="border-b border-rule bg-paper-3 text-xs font-medium text-muted">
             <tr>
               {columns.map((col) => (
                 <th
                   key={col.key}
-                  className={`px-4 py-2.5 ${col.align === "right" ? "text-right" : "text-left"}`}
+                  className={`whitespace-nowrap px-4 py-3 ${col.align === "right" ? "text-right" : "text-left"}`}
                 >
                   {col.header}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E2E8F0]">
+          <tbody className="divide-y divide-rule">
             {rows.map((row) => (
               <tr
                 key={rowKey(row)}
                 onClick={onRowClick ? () => onRowClick(row) : undefined}
                 className={
                   onRowClick
-                    ? "cursor-pointer transition-colors hover:bg-[#F8FAFC]"
-                    : "hover:bg-[#F8FAFC]/60"
+                    ? "console-btn cursor-pointer hover:bg-paper-3"
+                    : "hover:bg-paper-3"
                 }
               >
                 {columns.map((col) => (
                   <td
                     key={col.key}
-                    className={`px-4 py-3 align-middle text-[#0F172A] ${
+                    className={`px-4 py-3 align-middle text-ink ${
                       col.align === "right" ? "text-right" : "text-left"
                     }`}
                   >
@@ -97,25 +97,25 @@ export function DataTable<T>({
       </div>
 
       {showPagination && (
-        <div className="flex items-center justify-between border-t border-[#E2E8F0] bg-[#F8FAFC] px-4 py-2.5 text-xs text-[#64748B]">
-          <span className="tabular-nums">
-            Showing {offset + 1}–{Math.min(offset + rows.length, total)} of {total}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule bg-paper-3 px-4 py-2.5 text-xs text-muted">
+          <span className="measured">
+            Showing {offset + 1} to {Math.min(offset + rows.length, total)} of {total} (Page{" "}
+            {currentPage} of {totalPages})
           </span>
           <div className="flex items-center gap-2">
             <Button
-              variant="secondary"
+              type="button"
               size="sm"
+              variant="secondary"
               disabled={offset <= 0}
               onClick={() => onPageChange(Math.max(0, offset - limit))}
             >
               Previous
             </Button>
-            <span className="tabular-nums font-medium text-[#0F172A]">
-              Page {currentPage} of {totalPages}
-            </span>
             <Button
-              variant="secondary"
+              type="button"
               size="sm"
+              variant="secondary"
               disabled={offset + limit >= total}
               onClick={() => onPageChange(offset + limit)}
             >

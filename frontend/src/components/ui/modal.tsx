@@ -32,19 +32,19 @@ export function Modal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/40 p-4"
+      className="fixed inset-0 z-50 grid place-items-center bg-paper-3/80 p-4 backdrop-blur-xs"
     >
-      <div className="w-full max-w-lg rounded-lg border border-[#E2E8F0] bg-white shadow-lg">
-        <div className="flex items-start justify-between border-b border-[#E2E8F0] px-5 py-4">
+      <div className="w-full max-w-lg rounded-[10px] border border-rule-2 bg-paper-2">
+        <div className="flex items-start justify-between border-b border-rule px-5 py-4">
           <div>
-            <h3 className="text-base font-semibold text-[#0F172A]">{title}</h3>
-            {description && <p className="mt-0.5 text-xs text-[#64748B]">{description}</p>}
+            <h3 className="text-base font-medium text-ink">{title}</h3>
+            {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded p-1 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+            className="console-btn console-hit rounded p-1.5 text-muted hover:bg-paper-3 hover:text-ink"
           >
             <X className="h-4 w-4" />
           </button>

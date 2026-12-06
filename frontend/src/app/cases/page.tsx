@@ -45,20 +45,20 @@ export default function CaseDirectoryPage() {
       key: "case_number",
       header: "Case #",
       render: (row) => (
-        <div className="font-mono text-xs font-semibold text-[#1D4ED8]">{row.case_number}</div>
+        <div className="measured text-xs font-medium text-cool">{row.case_number}</div>
       ),
     },
     {
       key: "order",
       header: "Order Ref",
       render: (row) => (
-        <span className="font-mono text-xs text-[#475569]">{row.submitted_order_ref || "—"}</span>
+        <span className="measured text-xs text-ink-2">{row.submitted_order_ref || "None"}</span>
       ),
     },
     {
       key: "category",
       header: "Category",
-      render: (row) => <span className="text-xs text-[#334155]">{row.category || "—"}</span>,
+      render: (row) => <span className="text-xs text-ink-2">{row.category || "Unclassified"}</span>,
     },
     {
       key: "requested",
@@ -100,7 +100,7 @@ export default function CaseDirectoryPage() {
       key: "created_at",
       header: "Created",
       render: (row) => (
-        <span className="text-xs text-[#64748B] tabular-nums">
+        <span className="measured text-xs text-muted">
           {formatDateTime(row.created_at)}
         </span>
       ),
@@ -112,20 +112,20 @@ export default function CaseDirectoryPage() {
       title="Case Directory"
       subtitle="Paginated refund investigation records from PostgreSQL"
     >
-      <div className="mx-auto max-w-7xl space-y-4">
+      <div className="space-y-4">
         <Card>
           <CardContent className="p-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[#94A3B8]" />
+                <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted" />
                 <Input
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
                     setOffset(0);
                   }}
-                  placeholder="Search case # or order ref..."
-                  className="pl-8"
+                  placeholder="Search case # or order ref"
+                  className="pl-9"
                   aria-label="Search cases"
                 />
               </div>

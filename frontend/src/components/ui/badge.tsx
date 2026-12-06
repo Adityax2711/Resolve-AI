@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 export type BadgeTone = "neutral" | "info" | "success" | "warning" | "critical";
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
-  neutral: "bg-[#F1F5F9] text-[#475569] border-[#E2E8F0]",
-  info: "bg-[#EFF6FF] text-[#1E40AF] border-[#BFDBFE]",
-  success: "bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0]",
-  warning: "bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]",
-  critical: "bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]",
+  neutral: "bg-paper-3 text-ink-2 border-rule-2",
+  info: "bg-cool-soft text-cool border-rule-2",
+  success: "bg-ok-soft text-ok border-rule-2",
+  warning: "bg-accent-soft text-accent border-rule-2",
+  critical: "bg-bad-soft text-bad border-rule-2",
 };
 
 export function Badge({
@@ -21,7 +21,7 @@ export function Badge({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium leading-4 ${TONE_CLASSES[tone]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs font-medium leading-4 ${TONE_CLASSES[tone]} ${className}`}
     >
       {children}
     </span>
@@ -68,6 +68,7 @@ export function RiskBadge({
   score?: number | null;
 }) {
   const t = (tier || "unknown").toLowerCase();
+  const label = t.charAt(0).toUpperCase() + t.slice(1);
   const tone: BadgeTone =
     t === "low"
       ? "success"
@@ -79,8 +80,8 @@ export function RiskBadge({
 
   return (
     <Badge tone={tone} className="tabular-nums">
-      <span>{t.toUpperCase()}</span>
-      {score !== null && score !== undefined && <span>· {score}/100</span>}
+      <span>{label}</span>
+      {score !== null && score !== undefined && <span className="measured">{score}/100</span>}
     </Badge>
   );
 }

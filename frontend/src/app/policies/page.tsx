@@ -46,17 +46,17 @@ export default function PoliciesPage() {
       title="Refund Policy Library"
       subtitle="Active policy rules indexed via PostgreSQL FTS and optional pgvector hybrid search"
     >
-      <div className="mx-auto max-w-6xl space-y-5">
+      <div className="space-y-5">
         <Card>
           <CardContent className="p-4">
             <form onSubmit={handleSearch} className="grid grid-cols-1 gap-3 md:grid-cols-4">
               <div className="relative md:col-span-2">
-                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-[#94A3B8]" />
+                <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted" />
                 <Input
                   value={queryInput}
                   onChange={(e) => setQueryInput(e.target.value)}
-                  placeholder="Search policy keywords (e.g., damaged within 30 days)..."
-                  className="pl-8"
+                  placeholder="Search policy keywords (e.g., damaged within 30 days)"
+                  className="pl-9"
                   aria-label="Search policies"
                 />
               </div>
@@ -98,9 +98,9 @@ export default function PoliciesPage() {
         </Card>
 
         {isSearching && searchQuery.data && (
-          <div className="flex items-center justify-between text-xs text-[#64748B]">
+          <div className="flex items-center justify-between text-xs text-muted">
             <span>
-              Found <strong className="text-[#0F172A]">{searchQuery.data.results.length}</strong>{" "}
+              Found <strong className="measured text-ink">{searchQuery.data.results.length}</strong>{" "}
               matching policies
             </span>
             <Badge tone="info">Retrieval Mode: {searchQuery.data.retrieval_mode}</Badge>
@@ -162,13 +162,14 @@ function PolicyCard({
         <div>
           <CardTitle>{policy.title}</CardTitle>
           <CardDescription>
-            <span className="font-mono">{policy.slug}</span> · Version {policy.version}
+            <span className="measured text-cool">{policy.slug}</span> Version{" "}
+            <span className="measured">{policy.version}</span>
           </CardDescription>
         </div>
         <div className="flex items-center gap-2">
           <Badge tone="neutral">{policy.category}</Badge>
           {typeof score === "number" && (
-            <Badge tone="info" className="tabular-nums">
+            <Badge tone="info" className="measured">
               score: {score.toFixed(3)}
             </Badge>
           )}
@@ -176,24 +177,22 @@ function PolicyCard({
       </CardHeader>
       <CardContent className="space-y-3 text-xs">
         {passage && (
-          <div className="rounded border border-[#BFDBFE] bg-[#EFF6FF] p-3 text-[#1E3A8A]">
-            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider">
-              Matched Passage
-            </div>
-            <p>{passage}</p>
+          <div className="rounded border border-rule-2 bg-cool-soft p-3 text-ink">
+            <div className="mb-1 text-xs font-medium text-cool">Matched Passage</div>
+            <p className="text-ink-2">{passage}</p>
           </div>
         )}
-        <p className="leading-5 text-[#334155]">{policy.content}</p>
-        <div className="flex flex-wrap gap-3 border-t border-[#E2E8F0] pt-2.5 text-[11px] text-[#64748B] tabular-nums">
+        <p className="leading-5 text-ink-2">{policy.content}</p>
+        <div className="flex flex-wrap gap-5 border-t border-rule pt-2.5 text-xs text-muted tabular-nums">
           <span>
-            Max Window: <strong className="text-[#0F172A]">{String(meta.max_days ?? "—")}d</strong>
+            Max Window: <strong className="measured text-ink">{String(meta.max_days ?? "0")}d</strong>
           </span>
           <span>
-            Grace Days: <strong className="text-[#0F172A]">{String(meta.grace_days ?? 0)}d</strong>
+            Grace Days: <strong className="measured text-ink">{String(meta.grace_days ?? 0)}d</strong>
           </span>
           <span>
             Auto-Eligible:{" "}
-            <strong className="text-[#0F172A]">
+            <strong className="text-ink">
               {meta.category_auto_eligible ? "Yes" : "No (Human Required)"}
             </strong>
           </span>

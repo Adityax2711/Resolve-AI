@@ -73,8 +73,8 @@ export default function AdminUsersPage() {
             header: "Operator",
             render: (row) => (
               <div>
-                <div className="font-medium text-[#0F172A]">{row.full_name}</div>
-                <div className="text-xs text-[#64748B]">{row.email}</div>
+                <div className="font-medium text-ink">{row.full_name}</div>
+                <div className="text-xs text-muted">{row.email}</div>
               </div>
             ),
           },
@@ -82,7 +82,7 @@ export default function AdminUsersPage() {
             key: "role",
             header: "Role",
             render: (row) => (
-              <Badge tone={row.role === "admin" ? "info" : "neutral"}>
+              <Badge tone={row.role === "admin" ? "warning" : "neutral"}>
                 {formatRoleLabel(row.role)}
               </Badge>
             ),
@@ -100,7 +100,7 @@ export default function AdminUsersPage() {
             key: "created_at",
             header: "Created",
             render: (row) => (
-              <span className="text-xs text-[#64748B] tabular-nums">
+              <span className="measured text-xs text-muted">
                 {formatDateTime(row.created_at)}
               </span>
             ),
@@ -132,7 +132,7 @@ export default function AdminUsersPage() {
         ];
 
         return (
-          <div className="mx-auto max-w-6xl space-y-4">
+          <div className="space-y-4">
             {usersQuery.error && (
               <ErrorBanner
                 title="Unable to load operator users"
@@ -209,7 +209,7 @@ export default function AdminUsersPage() {
                       minLength={3}
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
-                      placeholder="Role promotion / offboarding ticket reference"
+                      placeholder="Role promotion or offboarding ticket reference"
                     />
                   </div>
 
