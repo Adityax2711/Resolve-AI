@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdvisoryVsGateComparison } from "@/components/investigations/advisory-vs-gate";
+import { QuickAiLauncher } from "@/components/dashboard/quick-ai-launcher";
 import { AppShell } from "@/components/layout/app-shell";
 import { EmptyState, ErrorBanner, LoadingSkeleton } from "@/components/ui/states";
 import NewInvestigationPage from "@/app/investigations/new/page";
@@ -255,5 +256,62 @@ describe("ResolveAI Frontend Components & Forms", () => {
     const callBody = JSON.parse(String(invCall?.[1]?.body));
     expect(callBody.requested_amount_cents).toBe(4500);
     expect(callBody.currency).toBe("USD");
+  });
+
+  it("renders QuickAiLauncher presets and submits AI investigation from home dashboard", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/backend/health")) {
+        return new Response(
+          JSON.stringify({
+            status: "ok",
+            service: "ResolveAI",
+            environment: "test",
+            llm_provider: "mock",
+            retrieval_mode: "postgres_fts",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          case_id: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+          case_number: "CASE-DEMO1",
+          run_id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          thread_id: "thread-demo-1",
+          status: "PENDING_HUMAN",
+          workflow_status: "interrupted",
+        }),
+        { status: 201, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <QuickAiLauncher />
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText("AI Investigation Launcher")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Human Review \(\$320\)/i }));
+
+    expect((screen.getByLabelText(/Order Reference/i) as HTMLInputElement).value).toBe("ORD-10002");
+
+    fireEvent.submit(
+      screen.getByRole("button", { name: /Run AI Investigation/i }).closest("form")!
+    );
+
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith("/investigations/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    });
+
+    const invCall = fetchSpy.mock.calls.find((c) =>
+      String(c[0]).includes("/refunds/investigate")
+    );
+    expect(invCall).toBeDefined();
+    const callBody = JSON.parse(String(invCall?.[1]?.body));
+    expect(callBody.customer_email).toBe("marcus.chen@example.com");
+    expect(callBody.requested_amount_cents).toBe(32000);
   });
 });

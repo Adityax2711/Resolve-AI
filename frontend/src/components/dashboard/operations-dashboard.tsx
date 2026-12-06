@@ -12,6 +12,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { QuickAiLauncher } from "@/components/dashboard/quick-ai-launcher";
 import { Badge, RiskBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -89,6 +90,8 @@ export function OperationsDashboard({ user }: { user: UserProfile }) {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
+      <QuickAiLauncher />
+
       {/* KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard

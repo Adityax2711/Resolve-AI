@@ -7,6 +7,7 @@ test.describe("ResolveAI Enterprise E2E Suite", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole("heading", { name: /Operations Overview/i })).toBeVisible();
+    await expect(page.getByText("AI Investigation Launcher")).toBeVisible();
 
     const nav = page.getByRole("navigation", { name: "Primary navigation" });
     await expect(nav.getByText("Human Review Center")).toBeVisible();
